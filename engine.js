@@ -61,7 +61,37 @@ const Makeup = (() => {
     ctx.closePath();
   }
   const material={'哑光':[.99,.06],'丝绒':[.93,.24],'缎光':[.86,.6],'水润':[.7,1.02],'镜面':[.54,1.65]};
-  function lipstick(ctx,g,p,level) {
+  // Project the four contours onto the mouth axis. A lookup table keeps
+  // feathering relative to each lip, even when the face tilts or lips part.
+  function lipProfile(g,span,cos,sin,style) {
+    const [x0,y0]=g.upper[0], n=Math.max(24,Math.ceil(span));
+    function profile(points) {
+      const knots=points.map(([x,y])=>[
+        ((x-x0)*cos+(y-y0)*sin)*n/span,(y-y0)*cos-(x-x0)*sin
+      ]);
+      const row=new Float32Array(n+1);
+      let k=1;
+      for(let i=0;i<=n;i++){
+        while(k<knots.length-1&&knots[k][0]<i)k++;
+        const a=knots[k-1], b=knots[k];
+        row[i]=mix(a[1],b[1],clamp((i-a[0])/Math.max(.001,b[0]-a[0])));
+      }
+      return row;
+    }
+    const top=profile(g.upper),bottom=profile(g.lower);
+    const upperEdge=profile(g.up),lowerEdge=profile(g.down);
+    return (x,y)=>{
+      const dx=x-x0,dy=y-y0;
+      const u=clamp((dx*cos+dy*sin)/span),v=dy*cos-dx*sin;
+      const i=Math.round(u*n), above=v<(upperEdge[i]+lowerEdge[i])*.5;
+      const inner=above?upperEdge[i]:lowerEdge[i],outer=above?top[i]:bottom[i];
+      const depth=clamp(Math.abs(v-inner)/Math.max(1,Math.abs(outer-inner)));
+      const fade=depth*depth*(3-2*depth),center=1-(2*u-1)**2;
+      if(style==='gradient')return (.24+.76*(1-fade))*(.74+.26*center);
+      return .055+.945*Math.exp(-3.9*depth*depth)*center**1.65;
+    };
+  }
+  function lipstick(ctx,g,p,level,style='full') {
     const {upper,lower,up,down}=g;
     const span=distance(upper[0],upper.at(-1));
     if(span<5)return;
@@ -94,9 +124,11 @@ const Makeup = (() => {
     const lo=between(down[Math.floor(down.length/2)],lower[Math.floor(lower.length/2)],.42);
     const angle=Math.atan2(upper.at(-1)[1]-upper[0][1],upper.at(-1)[0]-upper[0][0]);
     const sin=Math.sin(angle), cos=Math.cos(angle);
+    const profile=style==='full'?null:lipProfile(g,span,cos,sin,style);
     for(let i=0;i<rgb.length;i+=4) {
-      const a=alpha[i+3]/255*level;
+      let a=alpha[i+3]/255*level;
       if(a===0)continue;
+      if(profile)a*=profile(x+(i/4)%w+.5,y+Math.floor(i/4/w)+.5);
       const lum=luma(rgb[i],rgb[i+1],rgb[i+2]), diff=lum-mean;
       const relief=clamp(1+diff/Math.max(65,mean)*1.12,.18,1.32);
       // Use real lip highlights as a moving reflection map. Keep lip lines intact.
@@ -155,7 +187,7 @@ const Makeup = (() => {
       if(!layer?.level||layer.hidden)continue;
       const p=productById(layer.id);
       if(!p)continue;
-      if(key==='lip')lipstick(ctx,geo,p,layer.level/100);
+      if(key==='lip')lipstick(ctx,geo,p,layer.level/100,layer.style);
       else powders(ctx,geo,p,layer.level/100);
     }
   }

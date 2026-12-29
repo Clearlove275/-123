@@ -3,12 +3,31 @@ const $=id=>document.getElementById(id);
 const canvas=()=>document.createElement('canvas');
 const base=$('base'),painted=$('painted'),video=$('live'),stage=$('stage'),modal=$('modal');
 const ctx=base.getContext('2d',{willReadFrequently:true});
-const memory={lip:PRODUCTS[0].id},historyStack=[];
+const memory={lip:PRODUCTS[0].id},historyStack=[],redoStack=[];
+const wearNames={full:'满唇',gradient:'渐变',bitten:'咬唇'};
+const looksKey='mirror.looks.v1';
+let looks=[];
 let category='lip', layers={lip:{id:memory.lip,level:76}}, geo=null, mode='demo';
 let favorites=[], zoom=false,split=false,manual=null,handleStep=0,realigning=null;
 let generation=0,stream=null,frame=0,tracker=null,detectorRequest=null;
 let toastTimer, warnTimer;
 try{favorites=JSON.parse(localStorage.getItem('mirror.v1')||'[]').filter(productById)}catch{}
+function cleanLook(input){
+  const selection={};
+  for(const cat of Object.keys(CATEGORIES)){
+    const item=input?.[cat];
+    if(productById(item?.id)?.category!==cat||!Number.isInteger(item.level)||item.level<1||item.level>100)continue;
+    selection[cat]={id:item.id,level:item.level};
+    if(cat==='lip'&&Object.hasOwn(wearNames,item.style))selection[cat].style=item.style;
+  }
+  return selection;
+}
+try{
+  const local=JSON.parse(localStorage.getItem(looksKey)||'[]');
+  if(Array.isArray(local))looks=local.filter(o=>typeof o?.name==='string')
+    .map(o=>({name:o.name.slice(0,32),layers:cleanLook(o.layers)}))
+    .filter(o=>Object.keys(o.layers).length);
+}catch{}
 const current=()=>productById(memory[category]);
 const products=cat=>PRODUCTS.filter(p=>p.category===cat);
 const active=key=>layers[key]&&!layers[key].hidden&&layers[key].level>0;
@@ -25,7 +44,14 @@ function hint(text='',delay=0) {
 }
 function remember(){
   historyStack.push(JSON.stringify(layers));if(historyStack.length>40)historyStack.shift();
-  $('undo').disabled=false;
+  redoStack.length=0;
+  $('undo').disabled=false;$('redo').disabled=true;
+}
+function travel(from,to){
+  if(!from.length)return;
+  to.push(JSON.stringify(layers));
+  layers=JSON.parse(from.pop());
+  syncHistory();
 }
 function render(){Makeup.render(base,painted,geo,layers)}
 function fit(){
@@ -72,6 +98,11 @@ function refresh(){
   $('off').textContent=(active(category)?'移除':'应用')+cat.label;
   $('remove').querySelector('span').innerHTML=icon(active(category)?'minus':cat.icon);
   $('undo').disabled=!historyStack.length;
+  $('redo').disabled=!redoStack.length;
+  $('wear').hidden=category!=='lip';
+  for(const el of $('wear').children){
+    el.setAttribute('aria-pressed',String((layers.lip?.style||'full')===el.dataset.style));
+  }
   $('reset').disabled=!Object.keys(layers).length;
   $('level').style.setProperty('--tone',p.color);
   updateLevel();fit();render();
@@ -81,11 +112,14 @@ function updateLevel(){
   $('level').value=val;$('percent').textContent=val+'%';
   $('level').style.setProperty('--percent',val+'%');
   $('count').textContent=Object.keys(layers).filter(active).length;
+  $('saveLook').disabled=!Object.keys(layers).some(active);
 }
-function choose(p,level) {
+function choose(p,level,style) {
   if(!p)return;
   remember();category=p.category;memory[category]=p.id;
-  layers[category]={id:p.id,level:level??(layers[category]?.level||CATEGORIES[category].strength)};
+  const layer={id:p.id,level:level??(layers[category]?.level||CATEGORIES[category].strength)};
+  if(category==='lip')layer.style=style||layers.lip?.style||'full';
+  layers[category]=layer;
   refresh();
 }
 function remove(key){
@@ -93,6 +127,7 @@ function remove(key){
 }
 function syncHistory() {
   for(const [key,layer] of Object.entries(layers))memory[key]=layer.id;
+  if(!layers[category]&&Object.keys(layers).length)category=Object.keys(layers)[0];
   refresh();
 }
 function toggleFavorite(id) {
@@ -113,16 +148,95 @@ function details(){
   '</small></div></div><p>品牌、系列及色号参考品牌公开资料。界面色值、上妆浓度、质感和包装插画仅供模拟，未做实物校准。'+(category==='glow'?'高光盘以混合色近似预览。':'')+
   '原有妆容、拍摄光线与屏幕显示都可能带来色差。</p><a href="'+p.source+'" target="_blank" rel="noopener noreferrer">查看 '+p.brand+' 官方系列页面 ↗</a>');
 }
+function collectionTabs(tab){
+  return '<div class="seg collections"><button id="savedItems" aria-pressed="'+(tab==='favorites')+'">单品 · '+favorites.length+
+    '</button><button id="savedLooks" aria-pressed="'+(tab==='looks')+'">搭配 · '+looks.length+'</button></div>';
+}
+function bindCollectionTabs(){
+  $('savedItems').onclick=()=>listView('favorites');
+  $('savedLooks').onclick=listLooks;
+}
+function persistLooks(){
+  try{localStorage.setItem(looksKey,JSON.stringify(looks));return true}
+  catch{return false}
+}
+function previewLook(selection){
+  return Object.entries(selection).map(([key,layer])=>{
+    const p=productById(layer.id);
+    const style=key==='lip'?' · '+wearNames[layer.style||'full']:'';
+    return '<div class="row">'+dot(p)+'<span><strong>'+p.brand+' · '+shadeName(p)+'</strong><small>'+
+      CATEGORIES[key].label+' · '+layer.level+'%'+style+'</small></span></div>';
+  }).join('');
+}
+function saveLook(){
+  const selection=cleanLook(layers);
+  if(!Object.keys(selection).length)return toast('请先选择一款彩妆');
+  openDialog('保存搭配','<form id="lookForm"><label for="lookName">搭配名称</label>'+
+    '<input id="lookName" maxlength="32" required placeholder="例如，通勤玫瑰妆" autocomplete="off">'+
+    '<div id="lookPreview">'+previewLook(selection)+'</div>'+
+    '<p>仅在此浏览器保存搭配，不保存人脸照片。</p><button type="submit" class="primary">存入我的收藏</button></form>');
+  const input=$('lookName');
+  input.focus();
+  input.oninput=()=>input.setCustomValidity('');
+  $('lookForm').onsubmit=e=>{
+    e.preventDefault();
+    const name=input.value.trim();
+    if(!name||looks.some(o=>o.name===name)){
+      input.setCustomValidity(name?'已有同名搭配，请换个名字':'请输入搭配名称');
+      input.reportValidity();return;
+    }
+    looks.unshift({name,layers:selection});
+    const ok=persistLooks();
+    modal.close();toast(ok?'已保存到「我的收藏 · 搭配」':'浏览器限制存储，搭配仅在本次打开期间有效');
+  };
+}
+function listLooks(){
+  openDialog('我的收藏',collectionTabs('looks')+'<div id="list"></div>');
+  bindCollectionTabs();
+  if(!looks.length)$('list').innerHTML='<p>试好一套妆，点击「保存搭配」，下次就能在这里一键试回。</p>';
+  for(const look of looks){
+    const row=document.createElement('div');
+    row.className='row lookRow';
+    const values=Object.values(look.layers);
+    row.innerHTML='<button class="pick"><span class="miniPalette">'+values.map(v=>dot(productById(v.id))).join('')+
+      '</span><span><strong></strong><small></small></span></button><button class="applyLook">试用</button>';
+    row.querySelector('strong').textContent=look.name;
+    row.querySelector('small').textContent=values.map(v=>productById(v.id).code).join(' · ');
+    const apply=()=>{
+      remember();layers=cleanLook(look.layers);category=Object.keys(layers)[0];
+      toggleSplit(false);syncHistory();modal.close();toast('已应用整套搭配，可撤销');
+    };
+    row.querySelector('.applyLook').onclick=apply;
+    row.querySelector('.pick').onclick=()=>{
+      openDialog('搭配详情','<button id="backLooks">‹ 返回搭配</button><h3 id="lookTitle"></h3>'+
+        previewLook(look.layers)+'<div class="line"><button id="deleteLook">删除搭配</button>'+
+        '<button class="primary" id="applyLook">试用整套</button></div>');
+      $('lookTitle').textContent=look.name;
+      $('backLooks').onclick=listLooks;
+      $('applyLook').onclick=apply;
+      $('deleteLook').onclick=()=>{
+        $('deleteLook').textContent='确认删除这套搭配';
+        $('deleteLook').onclick=()=>{
+          looks=looks.filter(o=>o!==look);
+          const ok=persistLooks();listLooks();
+          if(!ok)$('list').insertAdjacentHTML('afterbegin','<p>浏览器限制存储，删除仅本次有效。</p>');
+        };
+      };
+    };
+    $('list').append(row);
+  }
+}
 function listView(type){
   const search=type==='find',bag=type==='layers';
   openDialog(search?'搜索全部彩妆':bag?'当前妆容':'我的收藏',
-    (search?'<input type="search" id="find" placeholder="输入品牌、色号、色调或质地" aria-label="搜索">':'')+'<div id="list"></div>');
+    (search?'<input type="search" id="find" placeholder="输入品牌、色号、色调或质地" aria-label="搜索">':bag?'':collectionTabs('favorites'))+'<div id="list"></div>');
+  if(!search&&!bag)bindCollectionTabs();
   const clean=s=>s.toLowerCase().replace(/[.·#\s]/g,'');
   function populate() {
     const items=search?PRODUCTS.filter(p=>clean([p.brand,p.title,p.name,p.code,p.finish,p.tone,CATEGORIES[p.category].label].join(' ')).includes(clean($('find').value))):
       bag?Object.values(layers).map(l=>productById(l.id)):favorites.map(productById);
     $('list').innerHTML=items.map(p=>{
-      const extra=bag?' · '+layers[p.category].level+'%':'';
+      const extra=bag?' · '+layers[p.category].level+'%'+(p.category==='lip'?' · '+wearNames[layers.lip.style||'full']:''):'';
       return '<div class="row"><button class="pick" data-apply="'+p.id+'">'+dot(p)+'<span><strong>'+p.brand+' · '+shadeName(p)+'</strong><small>'+CATEGORIES[p.category].label+' · '+p.finish+' · '+p.tone+extra+
       '</small></span></button>'+(search?'':'<button class="round" data-del="'+p.id+'" aria-label="移除 '+shadeName(p)+'">'+icon('close')+'</button>')+'</div>';
     }).join('')||'<p>'+(search?'暂未找到匹配的色号。试试「豆沙」或「999」。':bag?'还没有上妆，点选色号即可试妆。':'点击商品右上方的爱心，就能把色号保存在这台设备上。')+'</p>';
@@ -131,24 +245,74 @@ function listView(type){
   $('list').onclick=e=>{
     const btn=e.target.closest('button');if(!btn)return;
     if(btn.dataset.apply){choose(productById(btn.dataset.apply));modal.close()}
-    else if(btn.dataset.del){if(bag)remove(productById(btn.dataset.del).category);else toggleFavorite(btn.dataset.del);populate()}
+    else if(btn.dataset.del){
+      if(bag)remove(productById(btn.dataset.del).category);
+      else{toggleFavorite(btn.dataset.del);$('savedItems').textContent='单品 · '+favorites.length}
+      populate();
+    }
   };populate();
 }
 function compare(){
-  if(!geo)return toast('请先正对相机或完成五官校准');
-  const snap=canvas();snap.width=base.width;snap.height=base.height;snap.getContext('2d').drawImage(base,0,0);
-  const fixed=geo, list=products(category),pick=current();
+  if(!geo||manual)return toast('请先正对相机或完成五官校准');
+  const snap=canvas();
+  snap.width=base.width;snap.height=base.height;snap.getContext('2d').drawImage(base,0,0);
+  const fixed=geo, list=products(category),pick=current(), baseLook=cleanLook(layers);
+  const level=baseLook[category]?.level||CATEGORIES[category].strength;
+  const style=category==='lip'?' · '+wearNames[baseLook.lip?.style||'full']:'';
+  const selected=Array.from({length:4},(_,i)=>list[(list.indexOf(pick)+i)%list.length].id);
   openDialog(CATEGORIES[category].label+'色号对比',
-    '<div id="pairs">'+[0,1].map(i=>'<div><canvas id="sample'+i+'"></canvas><select id="option'+i+'" aria-label="对比色号 '+(i+1)+'">'+
-      list.map(p=>'<option value="'+p.id+'">'+p.brand+' · '+shadeName(p)+'</option>').join('')+
-      '</select><button id="use'+i+'">使用这款</button></div>').join('')+'</div><p>使用同一帧画面、相同浓度和其余妆容进行对比。切换下方色号可重新试色。</p>',true);
-  for(const i of [0,1]) {
-    const el=$('option'+i);
-    el.value=i?list[(list.indexOf(pick)+1)%list.length].id:pick.id;
-    const draw=()=>Makeup.render(snap,$('sample'+i),fixed,{...layers,[category]:{id:el.value,level:layers[category]?.level||CATEGORIES[category].strength}});
-    el.onchange=draw;draw();
-    $('use'+i).onclick=()=>{choose(productById(el.value));modal.close()};
+    '<div class="compareBar"><div id="layout" class="seg"><button data-cols="2">双图</button><button data-cols="4">四宫格</button></div>'+
+    '<span>'+level+'%'+style+'</span><button id="saveGrid">'+icon('download')+'保存对比</button></div>'+
+    '<div id="pairs"></div><p class="compareNote">同一帧画面、相同浓度。可切换下方色号。模拟试色，未经实物校准。</p>',true);
+  function layout(count){
+    const pairs=$('pairs');
+    pairs.replaceChildren();pairs.classList.toggle('quad',count===4);
+    for(const b of $('layout').children)b.setAttribute('aria-pressed',String(Number(b.dataset.cols)===count));
+    for(let i=0;i<count;i++){
+      const cell=document.createElement('div');
+      cell.innerHTML='<canvas id="sample'+i+'"></canvas><label class="shadeChoice"><span></span>'+icon('down')+
+        '<select id="option'+i+'" aria-label="对比色号 '+(i+1)+'">'+
+        list.map(p=>'<option value="'+p.id+'">'+p.brand+' · '+shadeName(p)+'</option>').join('')+
+        '</select></label><button id="use'+i+'">使用这款</button>';
+      pairs.append(cell);
+      const el=$('option'+i);
+      el.value=selected[i];
+      const draw=()=>{
+        selected[i]=el.value;
+        cell.querySelector('.shadeChoice span').textContent=el.selectedOptions[0].textContent;
+        Makeup.render(snap,$('sample'+i),fixed,{...baseLook,[category]:{...baseLook[category],id:el.value,level}});
+      };
+      el.onchange=draw;draw();
+      $('use'+i).onclick=()=>{choose(productById(el.value),level);modal.close()};
+    }
   }
+  $('layout').onclick=e=>{if(e.target.dataset.cols)layout(Number(e.target.dataset.cols))};
+  $('saveGrid').onclick=()=>exportJPEG(comparisonSheet(level,style),'MirrorMe-Compare');
+  layout(2);
+}
+function comparisonSheet(level,style){
+  const images=[...$('pairs').querySelectorAll('canvas')];
+  const target=canvas(),ctx=target.getContext('2d');
+  const tile=780,gap=24;
+  const height=Math.round(Makeup.clamp(tile*images[0].height/images[0].width,480,1024));
+  const rowHeight=height+92;
+  target.width=tile*2+gap*3;target.height=164+rowHeight*images.length/2;
+  ctx.fillStyle='#fcfaf9';ctx.fillRect(0,0,target.width,target.height);
+  ctx.fillStyle='#772840';ctx.font='italic 46px Georgia';ctx.fillText('MirrorMe',gap,60);
+  ctx.font='28px sans-serif';ctx.fillText(CATEGORIES[category].label+'试色 · '+level+'%'+style,270,56);
+  images.forEach((im,i)=>{
+    const p=productById($('option'+i).value);
+    const x=gap+(tile+gap)*(i%2),y=88+rowHeight*Math.floor(i/2);
+    const k=Math.min(tile/im.width,height/im.height);
+    ctx.fillStyle='#eee6e1';ctx.fillRect(x,y,tile,height);
+    ctx.drawImage(im,x+(tile-im.width*k)/2,y+(height-im.height*k)/2,im.width*k,im.height*k);
+    ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(x+20,y+height+37,17,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#341e23';ctx.font='29px sans-serif';
+    ctx.fillText(p.brand+'   '+shadeName(p)+' · '+p.finish,x+52,y+height+47,tile-52);
+  });
+  ctx.fillStyle='#7c676c';ctx.font='25px sans-serif';
+  ctx.fillText('模拟试色，仅供参考。色彩与质感未经实物校准。',gap,target.height-32);
+  return target;
 }
 function toggleSplit(on) {
   split=on;stage.classList.toggle('compare',split);$('split').hidden=!split;
@@ -158,6 +322,7 @@ function toggleSplit(on) {
 function toggleZoom(on){
   zoom=on;$('zoom').classList.toggle('on',on);$('zoom').setAttribute('aria-pressed',String(on));
   $('zoom').title=on?'查看全脸':'放大局部';fit();
+  $('zoom').setAttribute('aria-label',$('zoom').title);
 }
 function cameraStop() {
   cancelAnimationFrame(frame);stream?.getTracks().forEach(t=>t.stop());
@@ -188,18 +353,21 @@ function sourceMenu(){
     ['image','上传照片','选择一张光线均匀的正脸照'],
     ['camera','实时相机','正对镜头，保持嘴唇自然放松']
   ].map(([key,name,sub])=>'<button class="row" id="src-'+key+'">'+icon(key)+'<span><strong>'+name+'</strong><small>'+sub+'</small></span></button>').join('')+
-    '<p>照片和实时画面仅在本机处理。自动识别首次使用时需要联网加载模型。收藏仅保存商品编号。</p>');
+    '<p>照片和实时画面仅在本机处理。自动识别首次使用时需要联网加载模型。收藏只保存色号与搭配设置。</p>');
   $('src-user').onclick=()=>{modal.close();defaultFace()};
   $('src-image').onclick=()=>{modal.close();$('photo').click()};
   $('src-camera').onclick=()=>{modal.close();if(mode!=='camera')startCamera()};
 }
 function savePhoto() {
   if(!geo||manual)return toast('请先完成人脸定位');
-  painted.toBlob(blob=>{
+  exportJPEG(painted,'MirrorMe');
+}
+function exportJPEG(image,name){
+  image.toBlob(blob=>{
     if(!blob)return toast('保存失败，请重试');
-    const a=document.createElement('a');a.download='MirrorMe-'+Date.now()+'.jpg';
+    const a=document.createElement('a');a.download=name+'-'+Date.now()+'.jpg';
     a.href=URL.createObjectURL(blob);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
-    toast('已导出妆照');
+    if(!modal.open)toast('已导出妆照');
   },'image/jpeg',.95);
 }
 
@@ -270,6 +438,7 @@ function capture(){
   if(!located)scan(generation);else checkLight();
 }
 async function startCamera(){
+  if($('camera').disabled||mode==='camera')return;
   if(manual)endPins(false);
   if(!navigator.mediaDevices?.getUserMedia)return toast('当前环境无法调用相机，请使用 HTTPS 或上传照片');
   const token=++generation;
@@ -278,10 +447,13 @@ async function startCamera(){
   try{
     hint('请允许相机权限，或选择上传照片');
     next=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'user',width:{ideal:1280},height:{ideal:960}}});
-    if(token!==generation){next.getTracks().forEach(t=>t.stop());return}
+    if(token!==generation||document.hidden){next.getTracks().forEach(t=>t.stop());return}
     cameraStop();endPins(false);stream=next;video.srcObject=next;
     await video.play();
-    if(token!==generation)return;
+    if(token!==generation||document.hidden){
+      if(stream===next)cameraStop();
+      return;
+    }
     setMode('camera');geo=null;
     const factor=Math.min(1,960/Math.max(video.videoWidth,video.videoHeight));
     base.width=Math.round(video.videoWidth*factor);base.height=Math.round(video.videoHeight*factor);fit();
@@ -394,14 +566,20 @@ $('swatches').onclick=e=>{
 let changing=false;
 $('level').oninput=()=>{
   if(!changing){remember();changing=true}
-  layers[category]={id:memory[category],level:Number($('level').value)};updateLevel();render();
+  layers[category]={...layers[category],id:memory[category],level:Number($('level').value)};updateLevel();render();
 };
 $('level').onchange=()=>{changing=false;refresh()};
 $('presets').onclick=e=>{if(e.target.dataset.v)choose(current(),Number(e.target.dataset.v))};
 $('heart').onclick=()=>toggleFavorite(current().id);
 $('remove').onclick=()=>active(category)?remove(category):choose(current());
 $('reset').onclick=()=>{remember();layers={};refresh();toast('已卸除全部彩妆，可撤销恢复')};
-$('undo').onclick=()=>{if(historyStack.length){layers=JSON.parse(historyStack.pop());syncHistory()}};
+$('undo').onclick=()=>travel(historyStack,redoStack);
+$('redo').onclick=()=>travel(redoStack,historyStack);
+$('wear').onclick=e=>{
+  const style=e.target.dataset.style;
+  if(style&&category==='lip'&&(!active('lip')||style!==(layers.lip?.style||'full')))choose(current(),undefined,style);
+};
+$('saveLook').onclick=saveLook;
 $('zoom').onclick=()=>toggleZoom(!zoom);
 $('before').onclick=()=>toggleSplit(!split);
 $('position').oninput=fit;
@@ -430,9 +608,18 @@ $('help').onclick=()=>openDialog('如何试妆',
   '<p><strong>选择画面</strong><br>开启相机或上传单人正脸照。尽量卸去原有彩妆，在柔和的自然光下正对镜头。左上角可切回示范模特。</p>'+
   '<p><strong>调整五官</strong><br>识别有偏差时，点击右上角的五官图标，按顺序拖动定位点。相机画面需先拍照定格。点击放大镜查看局部。</p>'+
   '<p><strong>组合与对比</strong><br>选择品类和品牌，点击色号上妆。首次进入新品类会试用第一款。拖动浓度条或移除单品，切换品类会保留其余妆容。点击妆前对比拖动分界线，或用色号对比查看两款产品。</p>'+
-  '<p><strong>隐私与数据</strong><br>画面仅在本机处理。首次识别会从 jsDelivr 和 Google 加载模型组件。收藏仅记录色号，照片由你主动导出。点击商品名可查看品牌来源。模拟结果仅供参考。</p>');
+  '<p><strong>唇妆与搭配</strong><br>满唇均匀覆盖。渐变从唇缝向外慢慢变淡，咬唇集中在唇心。点击「保存搭配」为全套妆容命名，下次在「我的收藏」里一键试回。</p>'+
+  '<p><strong>隐私与数据</strong><br>画面仅在本机处理。首次识别会从 jsDelivr 和 Google 加载模型组件。收藏只在本机保存商品编号、搭配名、浓度和涂法，照片由你主动导出。点击商品名可查看品牌来源。模拟结果仅供参考。</p>');
 window.addEventListener('pagehide',()=>{generation++;cameraStop();if(mode==='camera')defaultFace()});
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='camera')capture()});
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden)return;
+  if(mode==='camera')capture();
+  else if($('camera').disabled){
+    generation++;
+    cameraStop();
+    hint('相机启动已取消，可重新开启',3000);
+  }
+});
 new ResizeObserver(fit).observe(stage);
 demo.onload=()=>{if(!generation){defaultFace();refresh()}};
 demo.src=SAMPLE;

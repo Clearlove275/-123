@@ -37,7 +37,11 @@
       </div>
       <div class="tools" id="adjust" hidden><button id="abort">取消</button><button id="nextPins">调整眼睛</button><button id="confirm">完成校准</button></div>
     </div>
-    <div class="privacy"><span data-i="shield"></span>人脸图像仅在本机处理，不会上传<span class="spacer"></span><button id="undo" title="撤销"><span data-i="undo"></span>撤销</button><button id="reset"><span data-i="reset"></span>卸妆</button></div>
+    <div class="privacy"><span data-i="shield"></span>人脸图像仅在本机处理<span class="spacer"></span>
+      <button id="undo" title="撤销" aria-label="撤销"><span data-i="undo"></span><span>撤销</span></button>
+      <button id="redo" title="重做" aria-label="重做"><span data-i="undo"></span><span>重做</span></button>
+      <button id="reset"><span data-i="reset"></span>卸妆</button>
+    </div>
     <input id="photo" type="file" accept="image/png,image/jpeg,image/webp,image/avif" hidden>
     <video id="live" autoplay muted playsinline hidden></video>
   </section>
@@ -51,10 +55,15 @@
     </article>
     <div class="line shadehead"><h2>选择色号</h2><button id="remove" title="移除此单品"><span data-i="minus"></span><span id="off">移除唇妆</span></button></div>
     <div id="swatches"></div>
-    <div class="line levelhead"><h2>上妆浓度</h2><output id="percent" for="level"></output></div>
+    <div class="line levelhead"><h2>上妆浓度</h2>
+      <div id="wear" class="seg" role="group" aria-label="唇妆涂法">
+        <button data-style="full">满唇</button><button data-style="gradient">渐变</button><button data-style="bitten">咬唇</button>
+      </div>
+      <output id="percent" for="level"></output>
+    </div>
     <input type="range" id="level" aria-label="上妆浓度" min="0" max="100" step="1" value="76">
     <div id="presets"><button data-v="30">薄涂</button><button data-v="65">标准</button><button data-v="100">厚涂</button></div>
-    <div class="footnote"><button id="data"><span data-i="info"></span>模拟试色，未经实物校准<span data-i="right"></span></button><button id="layers"><span data-i="layers"></span>当前妆容 <span id="count"></span></button></div>
+    <div class="footnote"><button id="data"><span data-i="info"></span>模拟试色，未经实物校准<span data-i="right"></span></button><button id="layers"><span data-i="layers"></span>当前妆容 <span id="count"></span></button><button id="saveLook">保存搭配</button></div>
   </section>
 </main>
 <dialog id="modal" aria-labelledby="heading"><div class="dialoghead"><h2 id="heading"></h2><button class="round" id="close" data-i="close" aria-label="关闭"></button></div><div id="body"></div></dialog>
