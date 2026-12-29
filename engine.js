@@ -1,0 +1,163 @@
+'use strict';
+// Geometry is always expressed in source pixels, including in mirrored video.
+const Makeup = (() => {
+  const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+  const mix=(a,b,t)=>a+t*(b-a);
+  const between=([x,y],[u,v],t=.5)=>[mix(x,u,t),mix(y,v,t)];
+  const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  const color=hex=>hex.slice(1).match(/../g).map(n=>parseInt(n,16));
+  const luma=(r,g,b)=>.299*r+.587*g+.114*b;
+  const canvas=()=>document.createElement('canvas');
+  const scratch=canvas(), mask=scratch.getContext('2d',{willReadFrequently:true});
+  const top=[61,185,40,39,37,0,267,269,270,409,291];
+  const bottom=[61,146,91,181,84,17,314,405,321,375,291];
+  const innerTop=[78,191,80,81,82,13,312,311,310,415,308];
+  const innerBottom=[78,95,88,178,87,14,317,402,318,324,308];
+  const eyes=[[33,246,161,160,159,158,157,173,133],[362,398,384,385,386,387,388,466,263]];
+  function geometry(points,w,h) {
+    const map=ids=>ids.map(i=>[points[i].x*w,points[i].y*h]);
+    const lids=eyes.map(map);
+    return {upper:map(top),lower:map(bottom),up:map(innerTop),down:map(innerBottom),
+      lids,brows:map([105,334]),cheeks:map([50,280]),nose:map([4])[0],
+      anchors:map([61,291,0,17,13,14,33,133,362,263])};
+  }
+  // Editable template. The first six controls describe the outer and inner lip contours.
+  const template=[[532,814],[793,809],[663,799],[663,889],[662,836],[662,836],
+    [409,496],[569,510],[737,510],[884,497]];
+  function example(w,h) { return template.map(([x,y])=>[x*w/1254,y*h/1254]); }
+  function manual(a) {
+    const [left,right,t,b,u,d,...eye]=a;
+    const n=distance(left,right);
+    function lip(mid,coords) {
+      return coords.map(([x,k,offset=0])=>{
+        const p=between(left,right,x),center=between(left,right);
+        return [p[0]+k*(mid[0]-center[0]),p[1]+k*(mid[1]-center[1])+offset*n];
+      });
+    }
+    const upper=lip(t,[[0,0],[.09,.18],[.22,.62],[.34,1,-.021],[.41,1,-.032],
+      [.5,1],[.59,1,-.032],[.69,.9,-.017],[.84,.5],[.94,.2],[1,0]]);
+    const lower=lip(b,[[0,0],[.07,.21],[.17,.57],[.25,.78],[.39,.96],[.5,1],
+      [.63,.96],[.77,.78],[.86,.56],[.94,.22],[1,0]]);
+    const inside=[[0,0],[.09,.45],[.21,.72],[.38,.89],[.5,1],[.62,.89],[.8,.72],[.93,.43],[1,0]];
+    const lids=[0,2].map(i=>[0,.12,.32,.5,.7,.88,1].map(f=>{
+      const p=between(eye[i],eye[i+1],f);
+      return [p[0],p[1]-Math.sin(Math.PI*f)*distance(eye[i],eye[i+1])*.215];
+    }));
+    const centers=[between(eye[0],eye[1]),between(eye[2],eye[3])];
+    const v=between(...centers), mouth=between(left,right);
+    const offset=(q,k)=>[q[0]+(mouth[0]-v[0])*k,q[1]+(mouth[1]-v[1])*k];
+    return {upper,lower,up:lip(u,inside),down:lip(d,inside),lids,
+      brows:centers.map(p=>offset(p,-.32)),
+      cheeks:[between(eye[0],eye[1],.26),between(eye[2],eye[3],.74)].map(p=>offset(p,.5)),
+      nose:offset(v,.64),anchors:a};
+  }
+  function curve(ctx,points) {
+    ctx.moveTo(...points[0]);
+    for (let i=1;i<points.length;i++) {
+      const a=points[i-2]||points[0],b=points[i-1],c=points[i],d=points[i+1]||c;
+      ctx.bezierCurveTo(b[0]+(c[0]-a[0])/6,b[1]+(c[1]-a[1])/6,
+        c[0]-(d[0]-b[0])/6,c[1]-(d[1]-b[1])/6,...c);
+    }
+    ctx.closePath();
+  }
+  const material={'哑光':[.99,.06],'丝绒':[.93,.24],'缎光':[.86,.6],'水润':[.7,1.02],'镜面':[.54,1.65]};
+  function lipstick(ctx,g,p,level) {
+    const {upper,lower,up,down}=g;
+    const span=distance(upper[0],upper.at(-1));
+    if(span<5)return;
+    const outer=upper.concat(lower.slice(1,-1).reverse()), pad=Math.ceil(span*.04);
+    const xs=outer.map(v=>v[0]),ys=outer.map(v=>v[1]);
+    const x=Math.max(0,Math.floor(Math.min(...xs))-pad), y=Math.max(0,Math.floor(Math.min(...ys))-pad);
+    const w=Math.min(ctx.canvas.width,Math.ceil(Math.max(...xs))+pad)-x;
+    const h=Math.min(ctx.canvas.height,Math.ceil(Math.max(...ys))+pad)-y;
+    if(w<=0||h<=0)return;
+    scratch.width=w; scratch.height=h;
+    mask.translate(-x,-y);
+    mask.filter='blur('+Math.max(.45,span*.009)+'px)';
+    mask.beginPath();curve(mask,outer);mask.fillStyle='#fff';mask.fill();
+    if(distance(up[Math.floor(up.length/2)],down[Math.floor(down.length/2)])>span*.009){
+      mask.globalCompositeOperation='destination-out';
+      mask.filter='blur('+Math.max(.3,span*.003)+'px)';
+      mask.beginPath();curve(mask,up.concat(down.slice(1,-1).reverse()));mask.fill();
+      mask.strokeStyle='#fff';mask.lineWidth=span*.006;mask.stroke();
+    }
+    const alpha=mask.getImageData(0,0,w,h).data;
+    const pixels=ctx.getImageData(x,y,w,h),rgb=pixels.data;
+    const tint=color(p.color), [coverage,shine]=material[p.finish];
+    let sum=0,total=0;
+    for(let i=0;i<rgb.length;i+=4){
+      sum+=alpha[i+3]*luma(rgb[i],rgb[i+1],rgb[i+2]);
+      total+=alpha[i+3];
+    }
+    if(!total)return;
+    const mean=sum/total, exposure=clamp(1+(mean-137)/350,.72,1.16);
+    const lo=between(down[Math.floor(down.length/2)],lower[Math.floor(lower.length/2)],.42);
+    const angle=Math.atan2(upper.at(-1)[1]-upper[0][1],upper.at(-1)[0]-upper[0][0]);
+    const sin=Math.sin(angle), cos=Math.cos(angle);
+    for(let i=0;i<rgb.length;i+=4) {
+      const a=alpha[i+3]/255*level;
+      if(a===0)continue;
+      const lum=luma(rgb[i],rgb[i+1],rgb[i+2]), diff=lum-mean;
+      const relief=clamp(1+diff/Math.max(65,mean)*1.12,.18,1.32);
+      // Use real lip highlights as a moving reflection map. Keep lip lines intact.
+      const dx=(x+(i/4)%w-lo[0])/span,dy=(y+Math.floor(i/4/w)-lo[1])/span;
+      const glint=Math.exp(-(((dx*cos+dy*sin)*5)**2+((dy*cos-dx*sin)*32)**2));
+      const specular=shine*(Math.max(0,diff-10)*1.4+glint*clamp((diff+6)/17)*24);
+      for(let c=0;c<3;c++) {
+        const diffuse=tint[c]*exposure*relief+diff*.17;
+        rgb[i+c]=mix(rgb[i+c],diffuse,a*coverage)+a*specular;
+      }
+    }
+    ctx.putImageData(pixels,x,y);
+    return Math.round(mean);
+  }
+  function soft(ctx,center,rx,ry,rotation,hex,amount,mode) {
+    ctx.save();ctx.translate(...center);ctx.rotate(rotation);ctx.scale(rx,ry);
+    const grad=ctx.createRadialGradient(0,0,0,0,0,1);
+    grad.addColorStop(0,hex);grad.addColorStop(.44,hex+'b0');grad.addColorStop(1,hex+'00');
+    ctx.globalCompositeOperation=mode;ctx.fillStyle=grad;ctx.globalAlpha=clamp(amount);
+    ctx.fillRect(-1,-1,2,2);ctx.restore();
+  }
+  function powders(ctx,g,p,amount) {
+    const angle=Math.atan2(g.lids[1][0][1]-g.lids[0].at(-1)[1],g.lids[1][0][0]-g.lids[0].at(-1)[0]);
+    g.lids.forEach((lid,i)=>{
+      const size=distance(lid[0],lid.at(-1)),sign=i===0?1:-1;
+      if(size<3)return;
+      const center=lid[Math.floor(lid.length/2)];
+      if(p.category==='eye'){
+        const arch=lid.map((v,j)=>between(v,g.brows[i],.12+.7*Math.sin(Math.PI*j/(lid.length-1))));
+        ctx.save();ctx.beginPath();curve(ctx,lid.concat(arch.reverse()));ctx.clip();
+        const at=between(center,g.brows[i],.1);
+        soft(ctx,at,size*.69,size*.36,angle,p.color,amount*.87,'multiply');
+        soft(ctx,at,size*.65,size*.35,angle,p.color,amount*.45,'source-over');
+        if(p.finish!=='哑光')soft(ctx,at,size*.33,size*.19,angle,'#ffd899',amount*.32,'screen');
+        ctx.restore();
+      }else if(p.category==='cheek'){
+        const cheek=g.cheeks[i];
+        soft(ctx,cheek,size*.91,size*.47,angle+sign*.28,p.color,amount*.56,'multiply');
+        soft(ctx,cheek,size*.9,size*.43,angle+sign*.28,p.color,amount*.48,'source-over');
+        if(p.finish==='珠光')soft(ctx,between(cheek,center,.14),size*.61,size*.17,angle+sign*.25,'#ffdb9f',amount*.2,'screen');
+      }else{
+        soft(ctx,between(g.cheeks[i],lid[i?lid.length-1:0],.27),size*.69,size*.195,
+          angle+sign*.35,p.color,amount*.76,'screen');
+        if(!i)soft(ctx,g.nose,size*.15,size*.15,angle,p.color,amount*.59,'screen');
+      }
+    });
+  }
+  function render(source,target,geo,layers) {
+    if(target.width!==source.width)target.width=source.width;
+    if(target.height!==source.height)target.height=source.height;
+    const ctx=target.getContext('2d',{willReadFrequently:true});
+    ctx.drawImage(source,0,0);
+    if(!geo)return;
+    for(const key of ['cheek','eye','glow','lip']){
+      const layer=layers[key];
+      if(!layer?.level||layer.hidden)continue;
+      const p=productById(layer.id);
+      if(!p)continue;
+      if(key==='lip')lipstick(ctx,geo,p,layer.level/100);
+      else powders(ctx,geo,p,layer.level/100);
+    }
+  }
+  return {geometry,manual,example,render,clamp};
+})();
