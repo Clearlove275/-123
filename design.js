@@ -1,5 +1,7 @@
 'use strict';
 const paths={
+  bottle:'M8 2h8v6H8zM6 10q0-2 2-2h8q2 0 2 2v10q0 2-2 2H8q-2 0-2-2ZM6 12h12M9.5 16h5',
+  sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0',
   shine:'M10 3Q10 12 1 13Q10 13 10 23Q11 13 19 13Q11 12 10 3Z M19 0Q19 5 14 5Q19 5 19 10Q19 5 24 5Q19 5 19 0Z',
   help:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M9.3 9a2.8 2.8 0 1 1 4.1 2.4Q12 12.2 12 13.5M12 16.5h.01',
   info:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 8h.01 M12 11v5',
@@ -56,6 +58,13 @@ function productArt(p) {
     '<rect x="65" y="82" width="41" height="97" rx="4" fill="'+color+'" stroke="#ffffff" stroke-opacity=".55" stroke-width="5"/>'+
     '<rect x="65" y="82" width="41" height="97" rx="4" fill="url(#shade)"/>'+
     '<text x="85" y="133" text-anchor="middle" font-size="14" fill="#fff">Dior</text></g>';
+  const bottle='<g transform="rotate(12 85 94)"><rect x="56" y="9" width="58" height="48" rx="7" fill="url(#case)"/>'+
+    '<rect x="57" y="53" width="56" height="8" rx="2" fill="url(#metal)"/>'+
+    '<rect x="51" y="60" width="68" height="112" rx="12" fill="'+color+'" stroke="#ffffffad" stroke-width="4"/>'+
+    '<rect x="51" y="60" width="68" height="112" rx="12" fill="url(#shade)"/>'+
+    '<path d="M59 75v77" stroke="white" stroke-opacity=".42" stroke-width="2.5"/>'+
+    '<text x="85" y="111" fill="#271615" font-size="16" text-anchor="middle" font-family="Georgia">'+p.brand+'</text>'+
+    '<text x="85" y="144" fill="#271615" font-size="9" text-anchor="middle">'+p.code+'</text></g>';
   const compact='<g transform="rotate(-14 85 96)">'+
     '<rect x="29" y="20" width="112" height="85" rx="17" fill="url(#case)"/>'+
     '<rect x="36" y="27" width="98" height="68" rx="12" fill="url(#rim)"/>'+
@@ -65,5 +74,5 @@ function productArt(p) {
     '<rect x="32" y="94" width="107" height="55" rx="12" fill="url(#shade)"/>'+
     '<text x="85" y="71" text-anchor="middle" fill="white" font-size="22" font-family="Georgia">'+p.brand+'</text></g>';
   return '<svg viewBox="0 0 170 185"><defs>'+defs+'</defs>'+
-    (p.category==='lip'?(p.finish==='镜面'?gloss:tube):compact)+'</svg>';
+    (p.category==='lip'?(p.finish==='镜面'?gloss:tube):p.category==='foundation'?bottle:compact)+'</svg>';
 }

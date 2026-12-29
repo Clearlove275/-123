@@ -1,7 +1,8 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const canvas=()=>document.createElement('canvas');
-const base=$('base'),painted=$('painted'),video=$('live'),stage=$('stage'),modal=$('modal');
+const base=canvas(),painted=$('painted'),video=$('live'),stage=$('stage'),modal=$('modal');
+let scene='original';
 const ctx=base.getContext('2d',{willReadFrequently:true});
 const memory={lip:PRODUCTS[0].id},historyStack=[],redoStack=[];
 const wearNames={full:'满唇',gradient:'渐变',bitten:'咬唇'};
@@ -53,7 +54,37 @@ function travel(from,to){
   layers=JSON.parse(from.pop());
   syncHistory();
 }
-function render(){Makeup.render(base,painted,geo,layers)}
+function render(){
+  Makeup.render(base,painted,geo,layers,scene);
+  if(split)Makeup.render(base,$('base'),null,{},scene);
+}
+function setScene(key){
+  if(!Object.hasOwn(Light.profiles,key))return;
+  scene=key;
+  $('lightName').textContent=Light.profiles[scene][0];
+  $('light').classList.toggle('lit',scene!=='original');
+  $('split').firstElementChild.textContent=scene==='original'?'原图':'妆前';
+  render();
+}
+function sceneMenu(){
+  const raw=canvas();
+  Makeup.render(base,raw,geo,layers);
+  const names=Object.keys(Light.profiles).filter(k=>k!=='original');
+  openDialog('光照预览',
+    '<div id="scenes">'+names.map(k=>'<button data-scene="'+k+'" aria-pressed="'+(k===scene)+'">'+
+    '<canvas></canvas><span>'+Light.profiles[k][0]+'</span></button>').join('')+'</div>'+
+    '<p class="caption">模拟画面色温和亮度。妆前与妆后使用同一光照，肤色选色始终参考拍摄原图。</p>'+
+    '<button class="primary" id="originalLight">恢复原光</button>');
+  const k=Math.min(1,480/Math.max(raw.width,raw.height));
+  for(const b of $('scenes').children){
+    const c=b.querySelector('canvas');
+    c.width=Math.max(1,Math.round(k*raw.width));c.height=Math.max(1,Math.round(k*raw.height));
+    c.getContext('2d',{willReadFrequently:true}).drawImage(raw,0,0,c.width,c.height);
+    Light.apply(c,b.dataset.scene);
+    b.onclick=()=>{setScene(b.dataset.scene);modal.close()};
+  }
+  $('originalLight').onclick=()=>{setScene('original');modal.close()};
+}
 function fit(){
   const w=stage.clientWidth,h=stage.clientHeight;
   if(!base.width||!base.height||!w||!h)return;
@@ -86,6 +117,9 @@ function refresh(){
   $('art').innerHTML=productArt(p);
   $('summary').innerHTML='<small>'+p.brand+' · '+p.title.split(' · ')[0]+'</small><button id="details" title="查看商品资料"><h1>'+shadeName(p)+'</h1></button><div class="desc"><span class="finish">'+p.finish+'</span>'+p.tone+'</div>';
   $('details').onclick=details;
+  $('match').hidden=category!=='foundation';
+  $('swatches').classList.toggle('range24',category==='foundation'&&p.brand==='Dior');
+  $('item').classList.toggle('bottle',category==='foundation');
   $('heart').classList.toggle('chosen',favorites.includes(p.id));
   $('heart').setAttribute('aria-pressed',String(favorites.includes(p.id)));
   $('heart').title=favorites.includes(p.id)?'取消收藏':'收藏当前色号';
@@ -144,8 +178,10 @@ function openDialog(title,html,wide=false){
 }
 function details(){
   const p=current();
+  const evidence=p.swatchURL?'<p>参考色 '+p.color+' 取自 <a href="'+p.swatchURL+'" target="_blank" rel="noopener noreferrer">品牌色样图</a> 中央区域。图片颜色与真人上脸存在差异。</p>':
+    '<p>参考色 '+p.color+' 为人工估算，不是品牌实测值。</p>';
   openDialog('色号资料', '<div class="row">'+dot(p)+'<div><strong>'+p.brand+' · '+shadeName(p)+'</strong><small>'+p.title+' / '+p.finish+' / '+p.tone+
-  '</small></div></div><p>品牌、系列及色号参考品牌公开资料。界面色值、上妆浓度、质感和包装插画仅供模拟，未做实物校准。'+(category==='glow'?'高光盘以混合色近似预览。':'')+
+  '</small></div></div>'+evidence+'<p>品牌、系列及色号参考品牌公开资料。妆效及包装插画均为模拟，未做实物校准。'+(category==='glow'?'高光盘以混合色近似预览。':'')+
   '原有妆容、拍摄光线与屏幕显示都可能带来色差。</p><a href="'+p.source+'" target="_blank" rel="noopener noreferrer">查看 '+p.brand+' 官方系列页面 ↗</a>');
 }
 function collectionTabs(tab){
@@ -252,18 +288,47 @@ function listView(type){
     }
   };populate();
 }
-function compare(){
-  if(!geo||manual)return toast('请先正对相机或完成五官校准');
+function snapshot(){
   const snap=canvas();
   snap.width=base.width;snap.height=base.height;snap.getContext('2d').drawImage(base,0,0);
-  const fixed=geo, list=products(category),pick=current(), baseLook=cleanLook(layers);
+  return {snap,fixed:geo};
+}
+function matchFoundation(){
+  if(!geo||manual)return toast('请先正对相机或完成五官校准');
+  const fixedFrame=snapshot();
+  const analysis=Complexion.analyse(fixedFrame.snap,fixedFrame.fixed);
+  if(analysis.warning){
+    const advice=analysis.tone?'你仍然可以手动试色。':'请重新取景后试色。';
+    openDialog('请调整拍摄条件','<p>'+analysis.warning+'。本次暂不推荐色号。'+advice+'</p>');
+    return;
+  }
+  const ranked=Complexion.rank(analysis);
+  const brands=[...new Set(ranked.map(p=>p.brand))];
+  const matches=brands.map(name=>ranked.find(p=>p.brand===name));
+  const first4=[...matches,ranked.find(p=>!matches.includes(p))];
+  const zones=['额头','左脸颊','右脸颊'];
+  openDialog('肤色选色','<div class="sampleTones">'+analysis.patches.map((v,i)=>
+    '<span><b style="background:rgb('+v.join(',')+')"></b>'+zones[i]+'</span>').join('')+
+    '</div><p class="caption">'+label[mode]+' · 拍摄原光。按三处肤色的中间值，从每个品牌挑出一个近似色，按接近程度排列。</p>'+
+    '<div id="suggestions">'+matches.map(p=>'<button class="row" data-item="'+p.id+'">'+dot(p)+
+      '<span><strong>'+p.brand+' · '+shadeName(p)+'</strong><small>'+p.finish+' · '+p.tone+' · '+
+      (p.swatchURL?'官网图取色':'估算色')+'</small></span><span class="tryIt">试用</span></button>').join('')+
+    '</div><button class="primary" id="matchGrid">四宫格对比 · 再看一个相近色</button>'+
+    '<p class="caption">已带妆、偏色或受光不均会影响结果。以上建议仅供初筛，购买前建议在下颌处试色。</p>');
+  for(const b of $('suggestions').children)b.onclick=()=>{choose(productById(b.dataset.item));modal.close()};
+  $('matchGrid').onclick=()=>compare(first4.map(p=>p.id),fixedFrame);
+}
+function compare(picks=null,frozen=null){
+  if((!geo&&!frozen)||manual)return toast('请先正对相机或完成五官校准');
+  const {snap,fixed}=frozen||snapshot();
+  const list=products(category),pick=current(),baseLook=cleanLook(layers);
   const level=baseLook[category]?.level||CATEGORIES[category].strength;
   const style=category==='lip'?' · '+wearNames[baseLook.lip?.style||'full']:'';
-  const selected=Array.from({length:4},(_,i)=>list[(list.indexOf(pick)+i)%list.length].id);
+  const selected=picks||Array.from({length:4},(_,i)=>list[(list.indexOf(pick)+i)%list.length].id);
   openDialog(CATEGORIES[category].label+'色号对比',
     '<div class="compareBar"><div id="layout" class="seg"><button data-cols="2">双图</button><button data-cols="4">四宫格</button></div>'+
     '<span>'+level+'%'+style+'</span><button id="saveGrid">'+icon('download')+'保存对比</button></div>'+
-    '<div id="pairs"></div><p class="compareNote">同一帧画面、相同浓度。可切换下方色号。模拟试色，未经实物校准。</p>',true);
+    '<div id="pairs"></div><p class="compareNote">'+Light.profiles[scene][0]+' · 同一帧画面、相同浓度。可切换下方色号。模拟试色，未经实物校准。</p>',true);
   function layout(count){
     const pairs=$('pairs');
     pairs.replaceChildren();pairs.classList.toggle('quad',count===4);
@@ -280,7 +345,7 @@ function compare(){
       const draw=()=>{
         selected[i]=el.value;
         cell.querySelector('.shadeChoice span').textContent=el.selectedOptions[0].textContent;
-        Makeup.render(snap,$('sample'+i),fixed,{...baseLook,[category]:{...baseLook[category],id:el.value,level}});
+        Makeup.render(snap,$('sample'+i),fixed,{...baseLook,[category]:{...baseLook[category],id:el.value,level}},scene);
       };
       el.onchange=draw;draw();
       $('use'+i).onclick=()=>{choose(productById(el.value),level);modal.close()};
@@ -288,7 +353,7 @@ function compare(){
   }
   $('layout').onclick=e=>{if(e.target.dataset.cols)layout(Number(e.target.dataset.cols))};
   $('saveGrid').onclick=()=>exportJPEG(comparisonSheet(level,style),'MirrorMe-Compare');
-  layout(2);
+  layout(picks?4:2);
 }
 function comparisonSheet(level,style){
   const images=[...$('pairs').querySelectorAll('canvas')];
@@ -299,7 +364,7 @@ function comparisonSheet(level,style){
   target.width=tile*2+gap*3;target.height=164+rowHeight*images.length/2;
   ctx.fillStyle='#fcfaf9';ctx.fillRect(0,0,target.width,target.height);
   ctx.fillStyle='#772840';ctx.font='italic 46px Georgia';ctx.fillText('MirrorMe',gap,60);
-  ctx.font='28px sans-serif';ctx.fillText(CATEGORIES[category].label+'试色 · '+level+'%'+style,270,56);
+  ctx.font='28px sans-serif';ctx.fillText(CATEGORIES[category].label+'试色 · '+level+'%'+style+' · '+Light.profiles[scene][0],270,56);
   images.forEach((im,i)=>{
     const p=productById($('option'+i).value);
     const x=gap+(tile+gap)*(i%2),y=88+rowHeight*Math.floor(i/2);
@@ -318,6 +383,8 @@ function toggleSplit(on) {
   split=on;stage.classList.toggle('compare',split);$('split').hidden=!split;
   $('before').classList.toggle('on',split);$('before').setAttribute('aria-pressed',String(split));
   $('position').value=50;fit();
+  if(split)Makeup.render(base,$('base'),null,{},scene);
+  else $('base').width=1;
 }
 function toggleZoom(on){
   zoom=on;$('zoom').classList.toggle('on',on);$('zoom').setAttribute('aria-pressed',String(on));
@@ -549,15 +616,27 @@ function endPins(apply) {
 }
 
 paintIcons();
+function selectBrand(key,brand){
+  const first=products(key).find(p=>p.brand===brand);
+  if(key!=='foundation')return choose(first);
+  const result=Complexion.analyse(base,geo);
+  const nearest=Complexion.rank(result,brand)[0];
+  if(nearest)choose(nearest);
+  else{
+    memory[key]=first.id;
+    if(layers[key])remove(key);else refresh();
+    toast(result.warning+(result.tone?'，可手动选色':''));
+  }
+}
 $('categories').onclick=e=>{
   const key=e.target.closest('[data-cat]')?.dataset.cat;
   if(!key||key===category)return;
   category=key;
-  if(!memory[key])choose(products(key)[0]);else refresh();
+  if(!memory[key])selectBrand(key,products(key)[0].brand);else refresh();
 };
 $('brands').onclick=e=>{
   const name=e.target.closest('[data-brand]')?.dataset.brand;
-  if(name&&name!==current().brand)choose(products(category).find(p=>p.brand===name));
+  if(name&&name!==current().brand)selectBrand(category,name);
 };
 $('swatches').onclick=e=>{
   const id=e.target.closest('[data-swatch]')?.dataset.swatch;
@@ -596,7 +675,9 @@ $('data').onclick=details;
 $('favorites').onclick=()=>listView('favorites');
 $('search').onclick=()=>listView('find');
 $('layers').onclick=()=>listView('layers');
-$('compare').onclick=compare;
+$('compare').onclick=()=>compare();
+$('match').onclick=matchFoundation;
+$('light').onclick=sceneMenu;
 $('studio').onclick=()=>{toggleZoom(false);toggleSplit(false);window.scrollTo({top:0,behavior:'smooth'})};
 $('close').onclick=()=>modal.close();
 modal.addEventListener('close',()=>{$('body').replaceChildren()});
@@ -607,7 +688,8 @@ modal.onclick=e=>{if(e.target===modal){
 $('help').onclick=()=>openDialog('如何试妆',
   '<p><strong>选择画面</strong><br>开启相机或上传单人正脸照。尽量卸去原有彩妆，在柔和的自然光下正对镜头。左上角可切回示范模特。</p>'+
   '<p><strong>调整五官</strong><br>识别有偏差时，点击右上角的五官图标，按顺序拖动定位点。相机画面需先拍照定格。点击放大镜查看局部。</p>'+
-  '<p><strong>组合与对比</strong><br>选择品类和品牌，点击色号上妆。首次进入新品类会试用第一款。拖动浓度条或移除单品，切换品类会保留其余妆容。点击妆前对比拖动分界线，或用色号对比查看两款产品。</p>'+
+  '<p><strong>组合与对比</strong><br>选择品类和品牌，点击色号上妆。拖动浓度条或移除单品，切换品类会保留其余妆容。点击妆前对比拖动分界线，或用色号对比查看两款或四款产品。</p>'+
+  '<p><strong>底妆与光照</strong><br>首次切换到底妆或更换粉底品牌时，系统会试用原图肤色的近似色。选择「肤色选色」可比较三款粉底。切换照片后请重新选色。点击画面左上角的太阳图标预览光照，保存妆照会包含所选光照，保存搭配仅记录彩妆。</p>'+
   '<p><strong>唇妆与搭配</strong><br>满唇均匀覆盖。渐变从唇缝向外慢慢变淡，咬唇集中在唇心。点击「保存搭配」为全套妆容命名，下次在「我的收藏」里一键试回。</p>'+
   '<p><strong>隐私与数据</strong><br>画面仅在本机处理。首次识别会从 jsDelivr 和 Google 加载模型组件。收藏只在本机保存商品编号、搭配名、浓度和涂法，照片由你主动导出。点击商品名可查看品牌来源。模拟结果仅供参考。</p>');
 window.addEventListener('pagehide',()=>{generation++;cameraStop();if(mode==='camera')defaultFace()});

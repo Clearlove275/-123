@@ -18,6 +18,8 @@ const Makeup = (() => {
     const map=ids=>ids.map(i=>[points[i].x*w,points[i].y*h]);
     const lids=eyes.map(map);
     return {upper:map(top),lower:map(bottom),up:map(innerTop),down:map(innerBottom),
+      oval:map([10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,
+        152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109]),
       lids,brows:map([105,334]),cheeks:map([50,280]),nose:map([4])[0],
       anchors:map([61,291,0,17,13,14,33,133,362,263])};
   }
@@ -121,7 +123,10 @@ const Makeup = (() => {
     }
     if(!total)return;
     const mean=sum/total, exposure=clamp(1+(mean-137)/350,.72,1.16);
-    const lo=between(down[Math.floor(down.length/2)],lower[Math.floor(lower.length/2)],.42);
+    const inner=down[Math.floor(down.length/2)],outerLow=lower[Math.floor(lower.length/2)];
+    const lo=between(inner,outerLow,.42);
+    const glossWidth=clamp(distance(inner,outerLow)/span,.05,.35);
+    const matte=p.finish==='哑光'||p.finish==='丝绒';
     const angle=Math.atan2(upper.at(-1)[1]-upper[0][1],upper.at(-1)[0]-upper[0][0]);
     const sin=Math.sin(angle), cos=Math.cos(angle);
     const profile=style==='full'?null:lipProfile(g,span,cos,sin,style);
@@ -133,10 +138,12 @@ const Makeup = (() => {
       const relief=clamp(1+diff/Math.max(65,mean)*1.12,.18,1.32);
       // Use real lip highlights as a moving reflection map. Keep lip lines intact.
       const dx=(x+(i/4)%w-lo[0])/span,dy=(y+Math.floor(i/4/w)-lo[1])/span;
-      const glint=Math.exp(-(((dx*cos+dy*sin)*5)**2+((dy*cos-dx*sin)*32)**2));
-      const specular=shine*(Math.max(0,diff-10)*1.4+glint*clamp((diff+6)/17)*24);
+      const u=dx*cos+dy*sin,v=(dy*cos-dx*sin)/glossWidth;
+      const glint=Math.exp(-((u*5)**2+((v+u*u*1.4)*(shine>1?5.8:3.2))**2));
+      const specular=shine*(Math.max(0,diff-10)*1.21+glint*clamp((diff+6)/17)*27);
+      const compress=matte ? Math.max(0,diff-10)*(p.finish==='哑光' ? .47 : .23) : 0;
       for(let c=0;c<3;c++) {
-        const diffuse=tint[c]*exposure*relief+diff*.17;
+        const diffuse=tint[c]*exposure*relief+diff*.17-compress;
         rgb[i+c]=mix(rgb[i+c],diffuse,a*coverage)+a*specular;
       }
     }
@@ -176,20 +183,22 @@ const Makeup = (() => {
       }
     });
   }
-  function render(source,target,geo,layers) {
+  function render(source,target,geo,layers,light='original') {
     if(target.width!==source.width)target.width=source.width;
     if(target.height!==source.height)target.height=source.height;
     const ctx=target.getContext('2d',{willReadFrequently:true});
     ctx.drawImage(source,0,0);
-    if(!geo)return;
-    for(const key of ['cheek','eye','glow','lip']){
+    if(!geo){Light.apply(target,light);return}
+    for(const key of ['foundation','cheek','eye','glow','lip']){
       const layer=layers[key];
       if(!layer?.level||layer.hidden)continue;
       const p=productById(layer.id);
       if(!p)continue;
-      if(key==='lip')lipstick(ctx,geo,p,layer.level/100,layer.style);
+      if(key==='foundation')Complexion.apply(source,ctx,geo,p,layer.level/100);
+      else if(key==='lip')lipstick(ctx,geo,p,layer.level/100,layer.style);
       else powders(ctx,geo,p,layer.level/100);
     }
+    Light.apply(target,light);
   }
   return {geometry,manual,example,render,clamp};
 })();

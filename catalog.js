@@ -3,14 +3,16 @@
 'use strict';
 const CATEGORIES = {
   lip: { label:'唇妆', strength:76, icon:'lip' },
+  foundation: { label:'底妆', strength:58, icon:'bottle' },
   cheek: { label:'腮红', strength:52, icon:'blush' },
   eye: { label:'眼影', strength:55, icon:'eye' },
   glow: { label:'高光', strength:56, icon:'sparkle' }
 };
 const PRODUCTS = [];
 function series(category, brand, title, source, rows) {
-  for (const [code,name,tone,finish,hex] of rows) {
+  for (const [code,name,tone,finish,hex,sample] of rows) {
     PRODUCTS.push({ id:category+'-'+brand+'-'+code, category, brand, title, source,
+      swatchURL:sample?'https://www.dior.com/on/demandware.static/-/Sites-master_dior/default/'+sample:null,
       code,name,tone,finish,color:'#'+hex });
   }
 }
@@ -79,3 +81,51 @@ series('glow','Dior','后台彩妆高光盘 · Glow Maximizer',
 ]);
 const productById = id => PRODUCTS.find(p=>p.id===id);
 const shadeName = p => p.code===p.name ? p.name : p.code+' '+p.name;
+
+// Foundation swatches are illustrative. Only the rows with a sample path
+// are medians read from a brand's JPEG, never a measurement on a person.
+series('foundation','Dior','锁妆水润粉底液 · Forever Skin Glow',
+  'https://www.dior.com/en_us/beauty/products/dior-forever-skin-glow-E000001203.html',[
+  ['00N','Neutral','中性调','水光','F4E0D1','dw79649508/Y0000149/Y0000149_E000001252_cs.jpg'],
+  ['0CR','Cool Rosy','冷玫瑰调','水光','F7D7C3','dwa6284fa4/Y0000149/Y0000149_E000001265_cs.jpg'],
+  ['0N','Neutral','中性调','水光','F4D9C4','dw40733fb2/Y0000149/Y0000149_E000001203_cs.jpg'],
+  ['0W','Warm','暖调','水光','F0D3BA','dw6d7312bf/Y0000149/Y0000149_E000001283_cs.jpg'],
+  ['1CR','Cool Rosy','冷玫瑰调','水光','F2D1BA','dw44d22cd1/Y0000149/Y0000149_E000001289_cs.jpg'],
+  ['1N','Neutral','中性调','水光','F6CCB1','dw5706618c/Y0000149/Y0000149_E000001257_cs.jpg'],
+  ['1W','Warm','暖调','水光','FAD6B9','dwd0a2e8b0/Y0000149/Y0000149_E000001266_cs.jpg'],
+  ['1.5N','Neutral','中性调','水光','EFCCB1','dw779b4a43/Y0000149/Y0000149_E000001291_cs.jpg'],
+  ['2CR','Cool Rosy','冷玫瑰调','水光','ECC3A9','dw417e2939/Y0000149/Y0000149_E000001226_cs.jpg'],
+  ['2N','Neutral','中性调','水光','E6C3A6','dw7244c779/Y0000149/Y0000149_E000001270_cs.jpg'],
+  ['2WO','Warm Olive','暖橄榄调','水光','E8C59F','dw83971ef8/Y0000149/Y0000149_E000001274_cs.jpg'],
+  ['2W','Warm','暖调','水光','E9BF9B','dwd128e37b/Y0000149/Y0000149_E000001272_cs.jpg'],
+  ['2.5N','Neutral','中性调','水光','ECC3A4','dwa62f6c2e/Y0000149/Y0000149_E000001263_cs.jpg'],
+  ['3N','Neutral','中性调','水光','E2B08A','dw0e2700e1/Y0000149/Y0000149_E000001215_cs.jpg'],
+  ['3W','Warm','暖调','水光','E6B18B','dw3d122511/Y0000149/Y0000149_E000001217_cs.jpg'],
+  ['3CR','Cool Rosy','冷玫瑰调','水光','E9BA9E','dw0c200db8/Y0000149/Y0000149_E000001213_cs.jpg'],
+  ['4N','Neutral','中性调','水光','E0A57D','dwadbebfb6/Y0000149/Y0000149_E000001245_cs.jpg'],
+  ['4.5N','Neutral','中性调','水光','D0915D','dw72f09f66/Y0000149/Y0000149_E000001223_cs.jpg'],
+  ['5N','Neutral','中性调','水光','BA7846','dwe14d1a46/Y0000149/Y0000149_E000001302_cs.jpg'],
+  ['6N','Neutral','中性调','水光','AC6A49','dw08dc2c79/Y0000149/Y0000149_E000001312_cs.jpg'],
+  ['7N','Neutral','中性调','水光','975D3F','dw7be6a071/Y0000149/Y0000149_E000001231_cs.jpg'],
+  ['8N','Neutral','中性调','水光','895136','dw16d56d38/Y0000149/Y0000149_E000001235_cs.jpg'],
+  ['9N','Neutral','中性调','水光','6E412B','dwd5428723/Y0000149/Y0000149_E000001237_cs.jpg'],
+  ['10N','Neutral','中性调','水光','53321F','dw4e9f567b/Y0000149/Y0000149_E000001264_cs.jpg']
+]);
+series('foundation','M·A·C','柔雾粉底液 · Studio Fix Fluid SPF 15',
+  'https://www.maccosmetics.com/products/studio-fix-fluid-spf-15-24hr-matte-foundation-oil-control',[
+  ['NC10','NC10','浅米黄','柔雾','F5D9BB'],['NW13','NW13','浅桃粉','柔雾','F5D2C1'],
+  ['NC15','NC15','浅暖米','柔雾','F1CBA8'],['NC20','NC20','奶油米','柔雾','EAC49E'],
+  ['NW20','NW20','蜜桃米','柔雾','E7B498'],['NC25','NC25','暖米色','柔雾','DDB28D'],
+  ['NC30','NC30','自然金','柔雾','D7A67E'],['NW30','NW30','暖桃棕','柔雾','C88D73'],
+  ['NC40','NC40','焦糖金','柔雾','B68053'],['NC45','NC45','琥珀棕','柔雾','9F6849'],
+  ['NW50','NW50','深红棕','柔雾','7E4733'],['NW60','NW60','浓可可','柔雾','522F25']
+]);
+series('foundation','NARS','光感粉底液 · Light Reflecting Foundation',
+  'https://www.narscosmetics.com/USA/deauville-light-reflecting-foundation/0194251070469.html',[
+  ['L2','Mont Blanc','浅中性','自然光泽','F3D6C7'],['L3','Gobi','浅黄调','自然光泽','F0D5AD'],
+  ['L4','Deauville','中性浅桃','自然光泽','EDCCB6'],['L4.5','Vienna','浅冷调','自然光泽','EDBFAC'],
+  ['L5','Fiji','浅暖调','自然光泽','E9BE96'],['M1','Punjab','金调','自然光泽','DDAD85'],
+  ['M2','Santa Fe','中性调','自然光泽','D5A587'],['M3','Stromboli','暖黄调','自然光泽','CA9967'],
+  ['MD2','Tahoe','中性棕','自然光泽','AD7351'],['MD4','Macao','暖橄榄棕','自然光泽','925F3D'],
+  ['D1','Manaus','深冷棕','自然光泽','704237'],['D3','Iguaçu','深橄榄棕','自然光泽','543321']
+]);
