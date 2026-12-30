@@ -18,7 +18,12 @@ function cleanLook(input){
   for(const cat of Object.keys(CATEGORIES)){
     const item=input?.[cat];
     if(productById(item?.id)?.category!==cat||!Number.isInteger(item.level)||item.level<1||item.level>100)continue;
+    if(cat==='foundation'&&item.strokes!==undefined&&!validStrokes(item.strokes))continue;
     selection[cat]={id:item.id,level:item.level};
+    if(cat==='foundation'&&item.strokes)selection[cat].strokes=JSON.parse(JSON.stringify(item.strokes));
+    if(cat==='lip'&&Number.isInteger(item.smoothing)&&item.smoothing>=0&&item.smoothing<=100)
+      selection[cat].smoothing=item.smoothing;
+    if(cat==='eye'&&Object.hasOwn(patterns,item.pattern))selection[cat].pattern=item.pattern;
     if(cat==='lip'&&Object.hasOwn(wearNames,item.style))selection[cat].style=item.style;
   }
   return selection;
@@ -49,6 +54,7 @@ function remember(){
   $('undo').disabled=false;$('redo').disabled=true;
 }
 function travel(from,to){
+  Practice.finish();
   if(!from.length)return;
   to.push(JSON.stringify(layers));
   layers=JSON.parse(from.pop());
@@ -56,6 +62,7 @@ function travel(from,to){
 }
 function render(){
   Makeup.render(base,painted,geo,layers,scene);
+  Practice.preview();
   if(split)Makeup.render(base,$('base'),null,{},scene);
 }
 function setScene(key){
@@ -93,7 +100,7 @@ function fit(){
   let k=scale, x=base.width/2,y=base.height/2;
   if(zoom&&geo){
     const a=geo.anchors;
-    const pts=category==='lip'?a.slice(0,2):category==='eye'?a.slice(6):geo.cheeks;
+    const pts=category==='lip'?a.slice(0,2):['eye','brow','lash','liner'].includes(category)?a.slice(6):geo.cheeks;
     x=pts.reduce((sum,v)=>sum+v[0],0)/pts.length;
     y=pts.reduce((sum,v)=>sum+v[1],0)/pts.length;
     const width=Math.max(...pts.map(p=>p[0]))-Math.min(...pts.map(p=>p[0]));
@@ -110,8 +117,11 @@ function fit(){
 }
 function refresh(){
   const p=current(), list=products(category), cat=CATEGORIES[category];
-  $('categories').innerHTML=Object.entries(CATEGORIES).map(([key,c])=>
-    '<button data-cat="'+key+'" aria-pressed="'+(key===category)+'" class="'+(key===category?'selected':active(key)?'worn':'')+'">'+icon(c.icon)+c.label+'</button>').join('');
+  $('categories').innerHTML=['lip','foundation','cheek','eye','glow','brow','liner','lash','contour'].map(key=>[key,CATEGORIES[key]]).map(([key,c])=>
+    '<button data-cat="'+key+'" aria-pressed="'+(key===category)+'" class="'+(key===category?'selected':active(key)?'worn':'')+'">'+icon(c.icon)+c.label+'</button>').join('')+
+    '<button id="practice" title="手动涂抹粉底">'+icon('puff')+'手涂</button>';
+  $('practice').onclick=Practice.open;
+  Practice.sync();
   $('brands').innerHTML=[...new Set(list.map(item=>item.brand))].map(name=>
     '<button data-brand="'+name+'" class="'+(p.brand===name?'selected':'')+'" aria-pressed="'+(p.brand===name)+'">'+name+'</button>').join('');
   $('art').innerHTML=productArt(p);
@@ -151,7 +161,7 @@ function updateLevel(){
 function choose(p,level,style) {
   if(!p)return;
   remember();category=p.category;memory[category]=p.id;
-  const layer={id:p.id,level:level??(layers[category]?.level||CATEGORIES[category].strength)};
+  const layer={...layers[category],id:p.id,level:level??(layers[category]?.level||CATEGORIES[category].strength)};
   if(category==='lip')layer.style=style||layers.lip?.style||'full';
   layers[category]=layer;
   refresh();
@@ -199,18 +209,20 @@ function persistLooks(){
 function previewLook(selection){
   return Object.entries(selection).map(([key,layer])=>{
     const p=productById(layer.id);
-    const style=key==='lip'?' · '+wearNames[layer.style||'full']:'';
+    const style=key==='lip'?' · '+wearNames[layer.style||'full']+' · 遮盖 '+(layer.smoothing??68)+'%':
+      key==='eye'?' · '+patterns[layer.pattern||'soft']:layer.strokes?' · 手涂 '+layer.strokes.length+' 笔':'';
     return '<div class="row">'+dot(p)+'<span><strong>'+p.brand+' · '+shadeName(p)+'</strong><small>'+
       CATEGORIES[key].label+' · '+layer.level+'%'+style+'</small></span></div>';
   }).join('');
 }
 function saveLook(){
   const selection=cleanLook(layers);
+  if(selection.foundation?.strokes?.length===0)delete selection.foundation;
   if(!Object.keys(selection).length)return toast('请先选择一款彩妆');
   openDialog('保存搭配','<form id="lookForm"><label for="lookName">搭配名称</label>'+
     '<input id="lookName" maxlength="32" required placeholder="例如，通勤玫瑰妆" autocomplete="off">'+
     '<div id="lookPreview">'+previewLook(selection)+'</div>'+
-    '<p>仅在此浏览器保存搭配，不保存人脸照片。</p><button type="submit" class="primary">存入我的收藏</button></form>');
+    '<p>仅在此浏览器保存搭配与相对笔触，不保存人脸照片或五官定位点。</p><button type="submit" class="primary">存入我的收藏</button></form>');
   const input=$('lookName');
   input.focus();
   input.oninput=()=>input.setCustomValidity('');
@@ -316,6 +328,10 @@ function matchFoundation(){
     '</div><button class="primary" id="matchGrid">四宫格对比 · 再看一个相近色</button>'+
     '<p class="caption">已带妆、偏色或受光不均会影响结果。以上建议仅供初筛，购买前建议在下颌处试色。</p>');
   for(const b of $('suggestions').children)b.onclick=()=>{choose(productById(b.dataset.item));modal.close()};
+  if(layers.foundation?.strokes?.length===0){
+    $('matchGrid').disabled=true;
+    $('matchGrid').textContent='手涂后可在涂抹区域对比四款色号';
+  }
   $('matchGrid').onclick=()=>compare(first4.map(p=>p.id),fixedFrame);
 }
 function compare(picks=null,frozen=null){
@@ -323,7 +339,9 @@ function compare(picks=null,frozen=null){
   const {snap,fixed}=frozen||snapshot();
   const list=products(category),pick=current(),baseLook=cleanLook(layers);
   const level=baseLook[category]?.level||CATEGORIES[category].strength;
-  const style=category==='lip'?' · '+wearNames[baseLook.lip?.style||'full']:'';
+  const style=category==='lip'?' · '+wearNames[baseLook.lip?.style||'full']:
+    category==='eye'?' · '+patterns[baseLook.eye?.pattern||'soft']:category==='foundation'&&baseLook.foundation?.strokes?' · 手涂':'';
+  if(category==='foundation'&&baseLook.foundation?.strokes?.length===0)return toast('请先涂一笔再对比粉底');
   const selected=picks||Array.from({length:4},(_,i)=>list[(list.indexOf(pick)+i)%list.length].id);
   openDialog(CATEGORIES[category].label+'色号对比',
     '<div class="compareBar"><div id="layout" class="seg"><button data-cols="2">双图</button><button data-cols="4">四宫格</button></div>'+
@@ -353,6 +371,7 @@ function compare(picks=null,frozen=null){
   }
   $('layout').onclick=e=>{if(e.target.dataset.cols)layout(Number(e.target.dataset.cols))};
   $('saveGrid').onclick=()=>exportJPEG(comparisonSheet(level,style),'MirrorMe-Compare');
+  if(list.length<4)$('layout').lastChild.hidden=true;
   layout(picks?4:2);
 }
 function comparisonSheet(level,style){
@@ -380,6 +399,7 @@ function comparisonSheet(level,style){
   return target;
 }
 function toggleSplit(on) {
+  if(on){Practice.close();Practice.sync()}
   split=on;stage.classList.toggle('compare',split);$('split').hidden=!split;
   $('before').classList.toggle('on',split);$('before').setAttribute('aria-pressed',String(split));
   $('position').value=50;fit();
@@ -396,7 +416,8 @@ function cameraStop() {
   stream=null;video.srcObject=null;
 }
 function setMode(next){
-  mode=next;$('who').textContent=label[mode];
+  Practice.close();
+  mode=next;Practice.sync();$('who').textContent=label[mode];
   $('camLabel').textContent=mode==='camera'?'拍照定格':'开启相机';
   $('upLabel').textContent=mode==='camera'?'关闭相机':'上传照片';
   $('upload').querySelector('span').innerHTML=icon(mode==='camera'?'close':'image');
@@ -525,7 +546,7 @@ async function startCamera(){
     const factor=Math.min(1,960/Math.max(video.videoWidth,video.videoHeight));
     base.width=Math.round(video.videoWidth*factor);base.height=Math.round(video.videoHeight*factor);fit();
     hint('正在加载识别模型，可以先拍照定格');
-    let tracking=null,last=-1,missing=false,lastLight=0;
+    let tracking=null,last=-1,missing=false,lastLight=0,previous=null,lastAt=0;
     function unable(){
       tracking=null;geo=null;hint('识别不可用，请拍照定格后手动校准');
     }
@@ -542,7 +563,8 @@ async function startCamera(){
         ctx.drawImage(video,0,0,base.width,base.height);ctx.restore();
         if(tracking)try{
           const face=tracking.detectForVideo(base,now).faceLandmarks[0];
-          geo=face?Makeup.geometry(face,base.width,base.height):null;
+          previous=steadyFace(face,previous,now-lastAt);lastAt=now;
+          geo=previous?Makeup.geometry(previous,base.width,base.height):null;
           if(!geo&&!missing){missing=true;hint('请正对镜头，让整张脸进入画面')}
           if(geo&&missing){missing=false;hint()}
           if(geo&&now-lastLight>5000){lastLight=now;checkLight()}
@@ -561,7 +583,7 @@ async function startCamera(){
 }
 function startPins(){
   if(mode==='camera')return;
-  generation++;toggleSplit(false);toggleZoom(false);
+  Practice.close();Practice.sync();generation++;toggleSplit(false);toggleZoom(false);
   realigning=geo;
   const w=base.width,h=base.height,s=Math.min(w,h);
   manual=geo?geo.anchors.map(p=>p.slice()):Makeup.example(s,s).map(([x,y])=>[x+(w-s)/2,y+(h-s)/2]);
@@ -611,11 +633,12 @@ function endPins(apply) {
   $('tools').hidden=false;$('adjust').hidden=true;$('pins').hidden=true;$('pins').replaceChildren();
   $('align').classList.remove('on');$('zoom').disabled=false;
   geo=apply?Makeup.manual(manual):realigning;
-  manual=realigning=null;
+  manual=realigning=null;Practice.sync();
   hint(geo?'':'请点击画面右上角的五官图标完成校准');fit();render();
 }
 
 paintIcons();
+Practice.bind();
 function selectBrand(key,brand){
   const first=products(key).find(p=>p.brand===brand);
   if(key!=='foundation')return choose(first);
@@ -689,9 +712,11 @@ $('help').onclick=()=>openDialog('如何试妆',
   '<p><strong>选择画面</strong><br>开启相机或上传单人正脸照。尽量卸去原有彩妆，在柔和的自然光下正对镜头。左上角可切回示范模特。</p>'+
   '<p><strong>调整五官</strong><br>识别有偏差时，点击右上角的五官图标，按顺序拖动定位点。相机画面需先拍照定格。点击放大镜查看局部。</p>'+
   '<p><strong>组合与对比</strong><br>选择品类和品牌，点击色号上妆。拖动浓度条或移除单品，切换品类会保留其余妆容。点击妆前对比拖动分界线，或用色号对比查看两款或四款产品。</p>'+
+  '<p><strong>手动底妆</strong><br>点「手涂」从空白底妆开始，相机会先定格。用粉扑少量多次点压双颊，刷子向外扫开，晕染边缘，擦除多余用量。换粉底保留笔触，完成后可以继续涂抹或切回一键全脸。</p>'+
+  '<p><strong>眼妆与唇纹</strong><br>在眼影下选择日常、眼尾加深或烟熏。唇妆下单独调节唇纹遮盖。试试推荐妆容，再按需要调节眉笔、睫毛膏、眼线或修容。</p>'+
   '<p><strong>底妆与光照</strong><br>首次切换到底妆或更换粉底品牌时，系统会试用原图肤色的近似色。选择「肤色选色」可比较三款粉底。切换照片后请重新选色。点击画面左上角的太阳图标预览光照，保存妆照会包含所选光照，保存搭配仅记录彩妆。</p>'+
   '<p><strong>唇妆与搭配</strong><br>满唇均匀覆盖。渐变从唇缝向外慢慢变淡，咬唇集中在唇心。点击「保存搭配」为全套妆容命名，下次在「我的收藏」里一键试回。</p>'+
-  '<p><strong>隐私与数据</strong><br>画面仅在本机处理。首次识别会从 jsDelivr 和 Google 加载模型组件。收藏只在本机保存商品编号、搭配名、浓度和涂法，照片由你主动导出。点击商品名可查看品牌来源。模拟结果仅供参考。</p>');
+  '<p><strong>隐私与数据</strong><br>画面仅在本机处理。首次识别会从 jsDelivr 和 Google 加载模型组件。收藏只在本机保存商品编号、搭配名、浓度、涂法和相对笔触，照片由你主动导出。点击商品名可查看品牌来源。模拟结果仅供参考。</p>');
 window.addEventListener('pagehide',()=>{generation++;cameraStop();if(mode==='camera')defaultFace()});
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden)return;

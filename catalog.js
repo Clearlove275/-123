@@ -6,6 +6,10 @@ const CATEGORIES = {
   foundation: { label:'底妆', strength:58, icon:'bottle' },
   cheek: { label:'腮红', strength:52, icon:'blush' },
   eye: { label:'眼影', strength:55, icon:'eye' },
+  liner: { label:'眼线', strength:65, icon:'liner' },
+  brow: { label:'眉笔', strength:60, icon:'brow' },
+  lash: { label:'睫毛膏', strength:66, icon:'lash' },
+  contour: { label:'修容', strength:45, icon:'contour' },
   glow: { label:'高光', strength:56, icon:'sparkle' }
 };
 const PRODUCTS = [];
@@ -128,4 +132,29 @@ series('foundation','NARS','光感粉底液 · Light Reflecting Foundation',
   ['M2','Santa Fe','中性调','自然光泽','D5A587'],['M3','Stromboli','暖黄调','自然光泽','CA9967'],
   ['MD2','Tahoe','中性棕','自然光泽','AD7351'],['MD4','Macao','暖橄榄棕','自然光泽','925F3D'],
   ['D1','Manaus','深冷棕','自然光泽','704237'],['D3','Iguaçu','深橄榄棕','自然光泽','543321']
+]);
+
+series('liner','CHANEL','防水眼线笔 · Stylo Yeux Waterproof',
+  'https://www.chanel.com/us/makeup/p/187016/stylo-yeux-waterproof-long-lasting-eyeliner/',[
+  ['20','Espresso','深咖啡','哑光','3D271F'],['10','Ébène','石板灰','哑光','343236'],
+  ['88','Noir Intense','浓黑','哑光','171416']
+]);
+series('brow','CHANEL','防水眉笔 · Stylo Sourcils Waterproof',
+  'https://www.chanel.com/us/makeup/p/183804/stylo-sourcils-waterproof-defining-longwear-eyebrow-pencil/',[
+  ['808','Brun Clair','浅棕','自然','755443'],['810','Brun Profond','深棕','自然','44332D'],
+  ['804','Blond Doré','金棕','自然','AB845E'],['802','Auburn','红棕','自然','93593F'],
+  ['806','Blond Tendre','浅金棕','自然','B69978']
+]);
+series('lash','YSL','浓密睫毛膏 · Lash Clash',
+  'https://www.yslbeautyus.com/our-news/drop-the-look/episode-2.html',[
+  ['Black','Black','浓黑','浓密','161313'],['Brown','Brown','深棕','浓密','53332A']
+]);
+series('contour','Armani','丝缎修容液 · Luminous Silk Glow Liquid Bronzer',
+  'https://www.giorgioarmanibeauty-usa.com/makeup/face/luminous-silk-collection/luminous-silk-glow-liquid-bronzer/A2600.html',[
+  ['90','Light','浅暖棕','光泽','B57B59'],['100','Medium','中暖棕','光泽','985732'],
+  ['110','Deep','深暖棕','光泽','6B3826']
+]);
+series('contour','CHANEL','健康亮采修容霜 · Les Beiges Healthy Glow Bronzing Cream',
+  'https://www.chanel.com/us/makeup/p/185395/les-beiges-healthy-glow-bronzing-cream/',[
+  ['390','Soleil Tan Bronze','日晒棕','柔雾','AE7552'],['395','Soleil Tan Deep Bronze','深古铜','柔雾','75422E']
 ]);

@@ -1,0 +1,78 @@
+'use strict';
+// Store brush marks in a face-aligned plane. One unit is the distance
+// between the outer eye corners. Coordinates never contain source pixels.
+const Brush=(()=>{
+  const size=512, unit=size/2;
+  const tools=['puff','brush','blend','erase'];
+  const plane=document.createElement('canvas');
+  plane.width=plane.height=size;
+  const ctx=plane.getContext('2d');
+  const raster=ctx.createImageData(size,size), coverage=new Float32Array(size*size);
+  const buffer=new Float32Array(size*size);
+  let cached=null,completed=0,tail=0;
+
+  function point(g,x,y){
+    const [a,b]=g.anchors[6],[c,d]=g.anchors[9];
+    const w=c-a,h=d-b,n=w*w+h*h;
+    if(n<16)return null;
+    const u=x-(a+c)/2,v=y-(b+d)/2;
+    return [Math.round((u*w+v*h)/n*1024)/1024,Math.round((v*w-u*h)/n*1024)/1024];
+  }
+  function stamp(tool,cx,cy,r){
+    const x0=Math.max(0,Math.floor(cx-r)),y0=Math.max(0,Math.floor(cy-r));
+    const x1=Math.min(size,Math.ceil(cx+r)),y1=Math.min(size,Math.ceil(cy+r));
+    const step=Math.max(1,Math.round(r*.26));
+    if(tool==='blend'){
+      const from=Math.max(0,y0-step)*size,to=Math.min(size,y1+step)*size;
+      if(from>=to)return;
+      buffer.set(coverage.subarray(from,to),from);
+    }
+    const weight=tool==='puff' ? .52 : tool==='brush' ? .27 : .96;
+    for(let j=y0;j<y1;j++)for(let i=x0;i<x1;i++){
+      const idx=j*size+i,dx=(i-cx)/r,dy=(j-cy)/r;
+      const q=tool==='brush'?dx*dx+dy*dy*2.15:dx*dx+dy*dy;
+      if(q>=1)continue;
+      const a=weight*(1-q)**2,old=coverage[idx];
+      if(tool==='erase')coverage[idx]=old*(1-a);
+      else if(tool==='blend'){
+        if(i<step||i>=size-step||j<step||j>=size-step)continue;
+        let sum=0;
+        for(let y=-1;y<=1;y++)for(let x=-1;x<=1;x++)sum+=buffer[idx+(y*size+x)*step];
+        coverage[idx]=old+a*(sum/9-old);
+      }else coverage[idx]=old+a*(1-old);
+    }
+  }
+  function composite(mask,g,strokes){
+    // Appends reuse previously stamped pixels. Undo and redo replace the
+    // array, so replay is deterministic even for strokes using the blender.
+    if(cached!==strokes||completed>strokes.length){
+      coverage.fill(0);completed=tail=0;cached=strokes;
+    }
+    for(let k=Math.max(0,completed-1);k<strokes.length;k++){
+      const {tool,r,points}=strokes[k];
+      let start=k===completed-1?tail:0;
+      for(let j=start;j<points.length;j+=2)stamp(tool,(points[j]+1)*unit,(points[j+1]+.8)*unit,r*unit);
+      tail=points.length;
+    }
+    completed=strokes.length;
+    for(let i=0;i<coverage.length;i++)raster.data[i*4+3]=coverage[i]*255;
+    ctx.putImageData(raster,0,0);
+    const [a,b]=g.anchors[6],[c,d]=g.anchors[9];
+    mask.save();mask.filter='none';mask.globalCompositeOperation='destination-in';
+    mask.translate((a+c)/2,(b+d)/2);
+    mask.transform((c-a)/unit,(d-b)/unit,(b-d)/unit,(c-a)/unit,0,0);
+    mask.drawImage(plane,-unit,-unit*.8);mask.restore();
+  }
+  // Distance-driven resampling keeps opacity independent of pointer event rate.
+  function add(stroke,pt){
+    if(!pt||pt.some(x=>!Number.isFinite(x)||Math.abs(x)>2))return false;
+    const {points,r,tool}=stroke;
+    if(!points.length){points.push(...pt);return true}
+    const x=points.at(-2),y=points.at(-1),dx=pt[0]-x,dy=pt[1]-y,dist=Math.hypot(dx,dy);
+    const step=r*(tool==='puff' ? .52 : tool==='blend' ? .22 : .25);
+    if(dist<step)return false;
+    for(let i=step;i<=dist&&points.length<4096;i+=step)points.push(x+dx*i/dist,y+dy*i/dist);
+    return true;
+  }
+  return {point,composite,add,tools};
+})();

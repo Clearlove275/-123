@@ -1,5 +1,13 @@
 'use strict';
 const paths={
+  liner:'M2 17Q10 6 18 10L22 6 19 13Q11 10 2 17Z',
+  brow:'M2 13Q7 6 13 8L21 11Q22 12 20 15L12 12Q8 10 2 13Z',
+  lash:'M3 12Q12 4 21 12M4 11 1 8M7 9 5 5M12 8V3M17 9 19 5M20 11 23 8M4 15Q12 22 20 15',
+  contour:'M6 3Q1 12 7 19Q12 25 17 19Q23 12 18 3M5 11 8 14M19 11 16 14M12 9V13L13 14',
+  puff:'M12 2C11 2 3 10 4 15A8 7 0 0 0 20 15C21 10 13 2 12 2ZM7 15Q7 18 11 19',
+  brush:'M12 10 15 13 7 21Q4 23 3 20ZM12 10Q10 6 12 3Q20 3 21 11Q18 14 15 13ZM10 12 13 15',
+  blend:'M21 11C21 2 5 0 3 11S20 25 18 13C17 6 7 6 7 12S15 16 13 12',
+  erase:'M3 13 13 3Q14 2 15 3L21 9Q22 10 21 11L12 20H8L3 15Q2 14 3 13ZM8 8 16 16M12 20H22',
   bottle:'M8 2h8v6H8zM6 10q0-2 2-2h8q2 0 2 2v10q0 2-2 2H8q-2 0-2-2ZM6 12h12M9.5 16h5',
   sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0',
   shine:'M10 3Q10 12 1 13Q10 13 10 23Q11 13 19 13Q11 12 10 3Z M19 0Q19 5 14 5Q19 5 19 10Q19 5 24 5Q19 5 19 0Z',
@@ -73,6 +81,14 @@ function productArt(p) {
     '<rect x="32" y="94" width="107" height="55" rx="12" fill="'+color+'"/>'+
     '<rect x="32" y="94" width="107" height="55" rx="12" fill="url(#shade)"/>'+
     '<text x="85" y="71" text-anchor="middle" fill="white" font-size="22" font-family="Georgia">'+p.brand+'</text></g>';
+  const pencil='<g transform="rotate(24 85 91)"><rect x="76" y="32" width="18" height="145" rx="3" fill="url(#case)"/>'+
+    '<path d="M76 37L85 5L94 37Z" fill="#d6bca0"/><path d="M81 19L85 5L89 19Z" fill="'+color+'"/>'+
+    '<rect x="76" y="135" width="18" height="5" fill="url(#metal)"/><path d="M76 149h18v24H76z" fill="'+color+'"/></g>';
+  const wand='<g transform="rotate(13 85 90)"><rect x="48" y="44" width="37" height="126" rx="5" fill="url(#case)"/>'+
+    '<rect x="53" y="35" width="27" height="12" rx="2" fill="url(#metal)"/><text x="56" y="107" fill="#edce94" font-size="12">YSL</text>'+
+    '<path d="M111 44v92" stroke="#312c30" stroke-width="5"/><rect x="96" y="116" width="30" height="54" rx="3" fill="url(#case)"/>'+
+    '<rect x="102" y="5" width="18" height="54" rx="9" fill="'+color+'" stroke="'+color+'" stroke-width="6" stroke-dasharray="2 2"/></g>';
+  if(['liner','brow','lash'].includes(p.category))return '<svg viewBox="0 0 170 185"><defs>'+defs+'</defs>'+(p.category==='lash'?wand:pencil)+'</svg>';
   return '<svg viewBox="0 0 170 185"><defs>'+defs+'</defs>'+
-    (p.category==='lip'?(p.finish==='镜面'?gloss:tube):p.category==='foundation'?bottle:compact)+'</svg>';
+    (p.category==='lip'?(p.finish==='镜面'?gloss:tube):(p.category==='foundation'||p.brand==='Armani')?bottle:compact)+'</svg>';
 }

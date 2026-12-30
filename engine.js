@@ -20,12 +20,15 @@ const Makeup = (() => {
     return {upper:map(top),lower:map(bottom),up:map(innerTop),down:map(innerBottom),
       oval:map([10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,
         152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109]),
-      lids,brows:map([105,334]),cheeks:map([50,280]),nose:map([4])[0],
+      lids,
+      lowerLids:[map([33,7,163,144,145,153,154,155,133]),map([362,382,381,380,374,373,390,249,263])],
+      browPaths:[map([46,53,52,65,55]),map([285,295,282,283,276])],
+      brows:map([105,334]),cheeks:map([50,280]),nose:map([4])[0],
       anchors:map([61,291,0,17,13,14,33,133,362,263])};
   }
   // Editable template. The first six controls describe the outer and inner lip contours.
-  const template=[[532,814],[793,809],[663,799],[663,889],[662,836],[662,836],
-    [409,496],[569,510],[737,510],[884,497]];
+  const template=[[533,814],[792,810],[663,800],[663,885],[662,836],[662,836],
+    [410,505],[569,512],[737,512],[884,505]];
   function example(w,h) { return template.map(([x,y])=>[x*w/1254,y*h/1254]); }
   function manual(a) {
     const [left,right,t,b,u,d,...eye]=a;
@@ -43,7 +46,8 @@ const Makeup = (() => {
     const inside=[[0,0],[.09,.45],[.21,.72],[.38,.89],[.5,1],[.62,.89],[.8,.72],[.93,.43],[1,0]];
     const lids=[0,2].map(i=>[0,.12,.32,.5,.7,.88,1].map(f=>{
       const p=between(eye[i],eye[i+1],f);
-      return [p[0],p[1]-Math.sin(Math.PI*f)*distance(eye[i],eye[i+1])*.215];
+      const k=Math.sin(Math.PI*f)*.23;
+      return [p[0]+k*(eye[i+1][1]-eye[i][1]),p[1]-k*(eye[i+1][0]-eye[i][0])];
     }));
     const centers=[between(eye[0],eye[1]),between(eye[2],eye[3])];
     const v=between(...centers), mouth=between(left,right);
@@ -93,7 +97,36 @@ const Makeup = (() => {
       return .055+.945*Math.exp(-3.9*depth*depth)*center**1.65;
     };
   }
-  function lipstick(ctx,g,p,level,style='full') {
+  // Mask-normalized smoothing excludes teeth and skin. The spatial scale
+  // follows lip width, so fine lines respond similarly at different zooms.
+  function lipSurface(rgb,alpha,w,h,span,mean){
+    const n=w*h, light=new Float32Array(n), weight=new Float32Array(n), tmp=new Float32Array(n);
+    for(let i=0;i<n;i++){
+      const v=luma(rgb[i*4],rgb[i*4+1],rgb[i*4+2]);
+      weight[i]=alpha[i*4+3]/255*clamp((v/mean-.21)*3);
+      light[i]=weight[i]*v;
+    }
+    function blur(src,dst,len,lines,step,stride,r){
+      for(let j=0;j<lines;j++){
+        const start=j*stride;
+        let sum=0;
+        for(let i=-r;i<len;i++){
+          if(i+r<len)sum+=src[start+(i+r)*step];
+          if(i>r)sum-=src[start+(i-r-1)*step];
+          if(i>=0)dst[start+i*step]=sum/(2*r+1);
+        }
+      }
+    }
+    for(const a of [light,weight]){
+      for(let pass=0;pass<2;pass++){
+        blur(a,tmp,w,h,1,w,Math.max(1,Math.round(span*.021)));
+        blur(tmp,a,h,w,w,1,Math.max(1,Math.round(span*.011)));
+      }
+    }
+    for(let i=0;i<n;i++)light[i]=weight[i]>.01?light[i]/weight[i]:mean;
+    return light;
+  }
+  function lipstick(ctx,g,p,level,style='full',smoothing=68) {
     const {upper,lower,up,down}=g;
     const span=distance(upper[0],upper.at(-1));
     if(span<5)return;
@@ -123,6 +156,9 @@ const Makeup = (() => {
     }
     if(!total)return;
     const mean=sum/total, exposure=clamp(1+(mean-137)/350,.72,1.16);
+    const surface=lipSurface(rgb,alpha,w,h,span,Math.max(1,mean));
+    const finishBlur={'哑光':.96,'丝绒':1,'缎光':.84,'水润':.64,'镜面':.5}[p.finish];
+    const fill=finishBlur*clamp(smoothing/100);
     const inner=down[Math.floor(down.length/2)],outerLow=lower[Math.floor(lower.length/2)];
     const lo=between(inner,outerLow,.42);
     const glossWidth=clamp(distance(inner,outerLow)/span,.05,.35);
@@ -135,16 +171,25 @@ const Makeup = (() => {
       if(a===0)continue;
       if(profile)a*=profile(x+(i/4)%w+.5,y+Math.floor(i/4/w)+.5);
       const lum=luma(rgb[i],rgb[i+1],rgb[i+2]), diff=lum-mean;
-      const relief=clamp(1+diff/Math.max(65,mean)*1.12,.18,1.32);
-      // Use real lip highlights as a moving reflection map. Keep lip lines intact.
+      const broad=surface[i/4],detail=lum-broad;
+      // Reduce fine creases separately from the volume and mouth seam.
+      const seam=clamp((lum/Math.max(broad,1)-.24)*2.45);
+      const groove=clamp((broad-lum)/Math.max(1,broad)*3.2);
+      const attenuation=fill*seam*(.59+.29*a)*(1-.58*groove**2);
+      const corrected=diff-detail*attenuation;
+      const relief=clamp(1+corrected/Math.max(65,mean)*.99,.14,1.37);
       const dx=(x+(i/4)%w-lo[0])/span,dy=(y+Math.floor(i/4/w)-lo[1])/span;
       const u=dx*cos+dy*sin,v=(dy*cos-dx*sin)/glossWidth;
-      const glint=Math.exp(-((u*5)**2+((v+u*u*1.4)*(shine>1?5.8:3.2))**2));
-      const specular=shine*(Math.max(0,diff-10)*1.21+glint*clamp((diff+6)/17)*27);
-      const compress=matte ? Math.max(0,diff-10)*(p.finish==='哑光' ? .47 : .23) : 0;
+      const ridge=v+u*u*1.45;
+      const band=Math.exp(-((u*4.7)**2+(ridge*(shine>1?5.8:3.2))**2));
+      const hot=Math.exp(-(((Math.abs(u)-.103)*17)**2+((ridge+.045)*12)**2));
+      const reflection=clamp((broad-mean+13)/25)*(.83+.17*clamp(detail/14));
+      const specular=shine*(Math.max(0,corrected-12)*.68+reflection*(band*21+hot*shine*9));
+      const compress=matte ? Math.max(0,corrected-10)*.26 : 0;
       for(let c=0;c<3;c++) {
-        const diffuse=tint[c]*exposure*relief+diff*.17-compress;
-        rgb[i+c]=mix(rgb[i+c],diffuse,a*coverage)+a*specular;
+        const diffuse=tint[c]*exposure*relief+corrected*.105-compress;
+        const baseTone=rgb[i+c]-detail*attenuation*a;
+        rgb[i+c]=mix(baseTone,diffuse,a*coverage)+a*specular;
       }
     }
     ctx.putImageData(pixels,x,y);
@@ -163,19 +208,19 @@ const Makeup = (() => {
       const size=distance(lid[0],lid.at(-1)),sign=i===0?1:-1;
       if(size<3)return;
       const center=lid[Math.floor(lid.length/2)];
-      if(p.category==='eye'){
-        const arch=lid.map((v,j)=>between(v,g.brows[i],.12+.7*Math.sin(Math.PI*j/(lid.length-1))));
-        ctx.save();ctx.beginPath();curve(ctx,lid.concat(arch.reverse()));ctx.clip();
-        const at=between(center,g.brows[i],.1);
-        soft(ctx,at,size*.69,size*.36,angle,p.color,amount*.87,'multiply');
-        soft(ctx,at,size*.65,size*.35,angle,p.color,amount*.45,'source-over');
-        if(p.finish!=='哑光')soft(ctx,at,size*.33,size*.19,angle,'#ffd899',amount*.32,'screen');
-        ctx.restore();
-      }else if(p.category==='cheek'){
+      if(p.category==='cheek'){
         const cheek=g.cheeks[i];
         soft(ctx,cheek,size*.91,size*.47,angle+sign*.28,p.color,amount*.56,'multiply');
         soft(ctx,cheek,size*.9,size*.43,angle+sign*.28,p.color,amount*.48,'source-over');
         if(p.finish==='珠光')soft(ctx,between(cheek,center,.14),size*.61,size*.17,angle+sign*.25,'#ffdb9f',amount*.2,'screen');
+      }else if(p.category==='contour'){
+        const mid=between(g.cheeks[i],g.nose,.27);
+        const ax=Math.cos(angle),ay=Math.sin(angle);
+        const at=(x,y)=>[mid[0]+size*(x*ax-y*ay),mid[1]+size*(x*ay+y*ax)];
+        soft(ctx,at(-sign*.28,.23),size*.81,size*.255,angle+sign*.46,p.color,amount*.74,'multiply');
+        soft(ctx,at(-sign*.32,.22),size*.69,size*.23,angle+sign*.46,p.color,amount*.14,'source-over');
+        soft(ctx,between(g.nose,lid[i?0:lid.length-1],.43),size*.102,size*.41,
+          angle-sign*.22,p.color,amount*.27,'multiply');
       }else{
         soft(ctx,between(g.cheeks[i],lid[i?lid.length-1:0],.27),size*.69,size*.195,
           angle+sign*.35,p.color,amount*.76,'screen');
@@ -189,13 +234,14 @@ const Makeup = (() => {
     const ctx=target.getContext('2d',{willReadFrequently:true});
     ctx.drawImage(source,0,0);
     if(!geo){Light.apply(target,light);return}
-    for(const key of ['foundation','cheek','eye','glow','lip']){
+    for(const key of ['foundation','contour','cheek','eye','liner','lash','brow','glow','lip']){
       const layer=layers[key];
       if(!layer?.level||layer.hidden)continue;
       const p=productById(layer.id);
       if(!p)continue;
-      if(key==='foundation')Complexion.apply(source,ctx,geo,p,layer.level/100);
-      else if(key==='lip')lipstick(ctx,geo,p,layer.level/100,layer.style);
+      if(key==='foundation')Complexion.apply(source,ctx,geo,p,layer.level/100,layer.strokes);
+      else if(key==='lip')lipstick(ctx,geo,p,layer.level/100,layer.style,layer.smoothing);
+      else if(['eye','liner','brow','lash'].includes(key))Eyes.paint(ctx,geo,p,layer.level/100,layer.pattern);
       else powders(ctx,geo,p,layer.level/100);
     }
     Light.apply(target,light);

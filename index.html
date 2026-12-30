@@ -10,7 +10,7 @@
 <body>
 <header><div class="top">
   <a class="wordmark" href="./index.html" aria-label="MirrorMe 妆镜首页">Mirror<i>Me</i><span data-i="shine"></span></a>
-  <nav><button class="active" id="studio">在线试妆</button><button id="compare">色号对比</button><button id="favorites">我的收藏</button></nav>
+  <nav><button class="active" id="studio">在线试妆</button><button id="recipes">推荐妆容</button><button id="compare">色号对比</button><button id="favorites">我的收藏</button></nav>
   <div class="actions"><button class="round" id="help" aria-label="使用帮助" title="使用帮助" data-i="help"></button><button id="save" class="primary"><span data-i="download"></span>保存妆照</button></div>
 </div></header>
 <main>
@@ -19,6 +19,8 @@
       <div class="media" id="media">
         <canvas id="painted" aria-label="上妆后的实时画面"></canvas>
         <canvas id="base" aria-label="原图"></canvas>
+        <canvas id="coverageMap" aria-hidden="true" hidden></canvas>
+        <div id="pad" hidden aria-label="在脸上按压或拖动，局部涂粉底"><i id="halo" hidden></i></div>
         <div id="pins" hidden></div>
       </div>
       <div id="split" hidden><span>原图</span><span>妆后</span><div id="divider"><b data-i="split"></b></div><input type="range" min="2" max="98" value="50" aria-label="拖动对比妆前妆后" id="position"></div>
@@ -40,6 +42,22 @@
       </div>
       <div class="tools" id="adjust" hidden><button id="abort">取消</button><button id="nextPins">调整眼睛</button><button id="confirm">完成校准</button></div>
     </div>
+    <section id="kit" aria-label="手动底妆工具" hidden>
+      <div id="brushes">
+        <button data-tool="puff" aria-pressed="true"><span data-i="puff"></span>粉扑</button>
+        <button data-tool="brush" aria-pressed="false"><span data-i="brush"></span>刷子</button>
+        <button data-tool="blend" aria-pressed="false"><span data-i="blend"></span>晕染</button>
+        <button data-tool="erase" aria-pressed="false"><span data-i="erase"></span>擦除</button>
+        <button id="donePaint">完成</button>
+      </div>
+      <div class="brushline"><label for="radius">笔触大小</label>
+        <input id="radius" type="range" min="3" max="25" value="14">
+        <output id="radiusText" for="radius">14</output>
+        <button id="inspect" aria-pressed="false">查看覆盖</button>
+        <button id="wipe">清空笔触</button>
+      </div>
+      <div id="lesson" aria-live="polite"></div>
+    </section>
     <div class="privacy"><span data-i="shield"></span>人脸图像仅在本机处理<span class="spacer"></span>
       <button id="undo" title="撤销" aria-label="撤销"><span data-i="undo"></span><span>撤销</span></button>
       <button id="redo" title="重做" aria-label="重做"><span data-i="undo"></span><span>重做</span></button>
@@ -50,6 +68,9 @@
   </section>
   <section class="catalog" aria-label="挑选彩妆">
     <div id="categories"></div>
+    <div id="baseMode" class="technique" hidden><h2>底妆手法</h2>
+      <div class="seg"><button id="autoBase">一键全脸</button><button id="handBase">手动上妆</button></div>
+    </div>
     <div class="brandrow"><div id="brands"></div><button class="round" id="search" title="搜索全色库" aria-label="搜索全色库" data-i="search"></button></div>
     <article id="item">
       <div id="art" aria-hidden="true"></div>
@@ -66,11 +87,17 @@
     </div>
     <input type="range" id="level" aria-label="上妆浓度" min="0" max="100" step="1" value="76">
     <div id="presets"><button data-v="30">薄涂</button><button data-v="65">标准</button><button data-v="100">厚涂</button></div>
+    <div class="technique" id="lipTune"><label for="smoothing">唇纹遮盖</label>
+      <input id="smoothing" type="range" min="0" max="100" value="68">
+      <output id="smoothText" for="smoothing">68%</output></div>
+    <div class="technique" id="eyeTune" hidden><h2>眼影画法</h2>
+      <div id="patterns" class="seg"><button data-pattern="soft">日常晕染</button><button data-pattern="wing">眼尾加深</button><button data-pattern="smoke">烟熏</button></div>
+    </div>
     <div class="footnote"><button id="data"><span data-i="info"></span>模拟试色，未经实物校准<span data-i="right"></span></button><button id="layers"><span data-i="layers"></span>当前妆容 <span id="count"></span></button><button id="saveLook">保存搭配</button></div>
   </section>
 </main>
 <dialog id="modal" aria-labelledby="heading"><div class="dialoghead"><h2 id="heading"></h2><button class="round" id="close" data-i="close" aria-label="关闭"></button></div><div id="body"></div></dialog>
 <div id="toast" hidden role="status"></div>
-<script src="portrait.js"></script><script src="catalog.js"></script><script src="complexion.js"></script><script src="engine.js"></script><script src="design.js"></script><script src="app.js"></script>
+<script src="portrait.js"></script><script src="catalog.js"></script><script src="brush.js"></script><script src="eyes.js"></script><script src="complexion.js"></script><script src="engine.js"></script><script src="design.js"></script><script src="practice.js"></script><script src="app.js"></script>
 </body>
 </html>

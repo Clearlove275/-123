@@ -25,9 +25,10 @@ function browserChecks(){
   function pixels(c) {return c.getContext('2d').getImageData(0,0,c.width,c.height).data}
   let task;
   async function run() {
+    if(location.hash==='#offline')getTracker=async()=>({setOptions:async()=>{},detect:()=>({faceLandmarks:[]})});
     await demo.decode();
     defaultFace();refresh();
-    check(PRODUCTS.length===120&&new Set(PRODUCTS.map(p=>p.id)).size===120,'catalog');
+    check(PRODUCTS.length===135&&new Set(PRODUCTS.map(p=>p.id)).size===135,'catalog');
     check(products('foundation').length===48&&PRODUCTS.filter(p=>p.swatchURL).length===24,'foundation provenance');
     const small=canvas(), out=canvas();small.width=small.height=360;
     small.getContext('2d').drawImage(base,0,0,360,360);
@@ -42,7 +43,7 @@ function browserChecks(){
       if(changed<40)throw new Error('empty '+p.id);
       sums.add(delta);
     }
-    check(sums.size===120,'120 distinct renders on demo');
+    check(sums.size===135,'135 distinct renders on demo');
     const analysis=Complexion.analyse(small,g);
     check(!analysis.warning&&analysis.patches.length===3,'three-region sampling');
     const matches=Complexion.rank(analysis);
@@ -120,8 +121,76 @@ function browserChecks(){
     Makeup.render(small,out,opened,{lip:{id:PRODUCTS[1].id,level:100}});
     let idx=(Math.round(m[4][1]+5)*360+Math.round(m[4][0]))*4;
     check(pixels(out).slice(idx,idx+3).every((v,i)=>v===original[idx+i]),'open-mouth exclusion');
+    const eye=products('eye').find(p=>p.code==='Espresso');
+    const eyeSums=new Set();
+    const at=(x,y)=>(360*y+x)*4;
+    for(const pattern of Object.keys(patterns)){
+      Makeup.render(small,out,g,{eye:{id:eye.id,level:95,pattern}});
+      const v=pixels(out);
+      check([[145,142],[228,142],[180,170],[126,99]].every(([x,y])=>
+        [0,1,2].every(c=>original[at(x,y)+c]===v[at(x,y)+c])),'protect pupils and brow '+pattern);
+      eyeSums.add(v.reduce((a,b,i)=>a+Math.abs(b-original[i]),0));
+    }
+    check(eyeSums.size===3,'three shadow placements');
+    // A synthetic series of fine, vertical grooves on the lower lip.
+    const lipTest=canvas();lipTest.width=lipTest.height=360;
+    const lipCtx=lipTest.getContext('2d');
+    lipCtx.drawImage(small,0,0);
+    for(let x=174;x<205;x++){
+      lipCtx.fillStyle=x%2?'#c99187':'#955a55';lipCtx.fillRect(x,241,1,10);
+    }
+    function ripple(smoothing){
+      Makeup.render(lipTest,out,g,{lip:{id:PRODUCTS[1].id,level:96,smoothing}});
+      const v=pixels(out);let sum=0;
+      for(let x=177;x<201;x++)sum+=Math.abs(v[at(x,246)]-v[at(x-1,246)]);
+      return sum;
+    }
+    check(ripple(100)<ripple(0)*.52,'line contrast drops with coverage');
+    const mark=(x,y,tool='puff')=>({tool,r:.17,points:Brush.point(g,x,y)});
+    const apply=(strokes)=>{
+      Makeup.render(small,out,g,{foundation:{id:exact.id,level:92,strokes}});
+      return pixels(out);
+    };
+    const distanceAt=(v,x,y)=>[0,1,2].reduce((s,c)=>s+Math.abs(v[at(x,y)+c]-original[at(x,y)+c]),0);
+    const left=mark(140,194);
+    check(apply([]).every((v,i)=>v===original[i]),'manual mode starts bare');
+    const once=apply([left]),twice=apply([left,left]);
+    const first=distanceAt(once,140,194);
+    check(first>0&&!distanceAt(once,234,194)&&!distanceAt(once,194,86),'local coverage');
+    check(distanceAt(twice,140,194)>first,'buildable sponge');
+    check(distanceAt(apply([left,mark(140,194,'erase')]),140,194)<first,'eraser reduces coverage');
+    check(distanceAt(apply([left,mark(140,194,'blend')]),140,194)<first,'blend softens center');
+    const swept=mark(140,194,'brush');
+    Brush.add(swept,Brush.point(g,211,194));
+    check(distanceAt(apply([swept]),177,194)>0,'continuous brush interpolation');
+    const guarded=apply([mark(145,142),mark(191,246),mark(19,15)]);
+    check(!distanceAt(guarded,145,142)&&!distanceAt(guarded,191,246)&&!distanceAt(guarded,19,15),'manual exclusions');
+    const fake=Array.from({length:478},(_,i)=>({x:i===33?.28:.62,y:.45}));
+    const moved=fake.map(v=>({x:v.x+.001,y:v.y}));
+    check(steadyFace(moved,fake,28)[0].x<moved[0].x&&steadyFace(moved,fake,240)===moved,'tracking jitter and reacquisition');
+    Practice.open();
+    check(!$('kit').hidden&&layers.foundation.strokes.length===0,'brush tray opens');
+    layers.foundation.strokes.push(left);
+    choose(products('foundation')[8]);
+    check(layers.foundation.strokes.length===1,'shade change preserves stroke');
+    const withoutGuide=pixels(painted);
+    $('inspect').click();
+    check(!$('coverageMap').hidden&&pixels($('coverageMap')).some(v=>v>0),'guide shows hand coverage');
+    check(pixels(painted).every((v,i)=>v===withoutGuide[i]),'coverage guide excluded from export');
+    $('wipe').click();$('undo').click();
+    check(layers.foundation.strokes.length===1,'undo brush clear');
+    $('redo').click();check(!layers.foundation.strokes.length,'redo brush clear');
+    $('undo').click();$('donePaint').click();
+    check($('kit').hidden&&$('coverageMap').hidden&&layers.foundation.strokes.length===1,'finish retains mask');
+    $('autoBase').click();check(!layers.foundation.strokes,'restore automatic coverage');
+    $('undo').click();
+    recipes();
+    check($('looksGrid').children.length===3,'recipe previews');
+    $('looksGrid').children[1].click();
+    check(layers.eye.pattern==='wing'&&layers.foundation.strokes.length===1&&layers.contour,'recipe keeps hand-painted base');
+    await new Promise(r=>setTimeout(r,80));
     for(const c of Object.keys(CATEGORIES))choose(products(c)[0]);
-    check(Number($('count').textContent)===5,'five makeup layers');
+    check(Number($('count').textContent)===9,'nine makeup layers');
     remove('cheek');check(!layers.cheek&&layers.glow,'remove layer');
     $('undo').onclick();check(layers.cheek,'undo');
     $('redo').onclick();check(!layers.cheek,'redo');
@@ -158,6 +227,10 @@ function browserChecks(){
     Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async()=>movie});
     await startCamera();
     check(mode==='camera','simulated camera');
+    if(location.hash==='#offline'){
+      capture();check(movie.getTracks()[0].readyState==='ended','offline stop');
+      log.textContent+='ALL OK (offline)';return;
+    }
     const start=performance.now();let x;
     while(performance.now()-start<38000){
       await new Promise(r=>setTimeout(r,100));

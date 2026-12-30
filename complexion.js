@@ -80,7 +80,7 @@ const Complexion=(()=>{
       return {p,d:Math.hypot(l-light,u-a,v-b)};
     }).sort((x,y)=>x.d-y.d).map(row=>row.p);
   }
-  function stencil(g,frame,x,y,w,h){
+  function stencil(g,frame,x,y,w,h,strokes){
     const k=Math.min(1,440/Math.max(w,h)),width=frame.w;
     work.width=Math.ceil(w*k);work.height=Math.ceil(h*k);
     mask.setTransform(k,0,0,k,-x*k,-y*k);
@@ -111,16 +111,35 @@ const Complexion=(()=>{
       const u=lid[0],v=lid.at(-1),span=Math.hypot(u[0]-v[0],u[1]-v[1]);
       oval([(u[0]+v[0])/2,(u[1]+v[1])/2],span*.55,span*.238);
     }
+    if(strokes)Brush.composite(mask,g,strokes);
     return {alpha:mask.getImageData(0,0,work.width,work.height).data,mw:work.width,k};
   }
-  function apply(source,ctx,g,p,amount) {
-    const {frame,tone,brightness}=analyse(source,g);
-    if(!tone||!amount)return;
+  // Render the same feathered mask into a separate, non-exportable overlay.
+  function guide(source,g,strokes,canvas){
+    canvas.width=source.width;canvas.height=source.height;
+    const {frame}=analyse(source,g);
+    if(!frame||!strokes?.length)return;
+    const {x,y,w,h}=bounds(source,frame);
+    if(w<=0||h<=0)return;
+    stencil(g,frame,x,y,w,h,strokes);
+    const thumb=canvas.getContext('2d');
+    thumb.drawImage(work,x,y,w,h);
+    thumb.globalCompositeOperation='source-in';
+    thumb.fillStyle='#af1a6ac4';thumb.fillRect(x,y,w,h);
+  }
+  function bounds(source,frame){
     const xs=frame.face.map(q=>q[0]),ys=frame.face.map(q=>q[1]),pad=frame.w*.08;
     const x=Math.max(0,Math.floor(Math.min(...xs)-pad)),y=Math.max(0,Math.floor(Math.min(...ys)-pad));
     const w=Math.min(source.width,Math.ceil(Math.max(...xs)+pad))-x,h=Math.min(source.height,Math.ceil(Math.max(...ys)+pad))-y;
+    return {x,y,w,h};
+  }
+  function apply(source,ctx,g,p,amount,strokes) {
+    if(strokes&&!strokes.length)return;
+    const {frame,tone,brightness}=analyse(source,g);
+    if(!tone||!amount)return;
+    const {x,y,w,h}=bounds(source,frame);
     if(w<=0||h<=0)return;
-    const {alpha,mw,k}=stencil(g,frame,x,y,w,h);
+    const {alpha,mw,k}=stencil(g,frame,x,y,w,h,strokes);
     // Estimate the low-frequency illumination field, then keep fine texture
     // from the original frame. The mask and RGB residual reject dark hair.
     const dw=detail.width=clamp(Math.round(w/Math.max(1,frame.w*.04)),12,90);
@@ -157,7 +176,7 @@ const Complexion=(()=>{
     }
     ctx.putImageData(pixels,x,y);
   }
-  return {analyse,rank,apply};
+  return {analyse,rank,apply,guide};
 })();
 
 // Preview colour transforms only. They never feed back into matching.
