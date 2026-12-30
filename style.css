@@ -412,3 +412,20 @@ dialog.wide{width:min(94vw,800px)}
   .brushline{gap:5px}.brushline input{width:45px}
   #wipe{margin:0}#inspect{padding:4px 6px}
 }
+
+.lessonRow{display:flex;align-items:center;justify-content:space-between;gap:7px}
+#lesson{line-height:1.5}
+#nextProduct{flex:none;font-size:12px;padding:5px;color:var(--wine);font-weight:500}
+#categories #practice[aria-pressed=true]{border-style:solid;background:var(--blush)}
+#edgeTune{margin-top:9px}
+#edgeText,#smoothText{min-width:54px;font-size:13px}
+#kit #wipe{white-space:nowrap}
+@media(max-width:580px){
+  #nextProduct{font-size:11px;padding:4px 1px}
+  #lesson{margin:2px}
+  #brushes button{white-space:nowrap}
+}
+@media(max-width:375px){
+  #brushes button svg{display:none}
+  #kit .brushline{margin-left:0;margin-right:0}
+}

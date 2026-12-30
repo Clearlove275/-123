@@ -28,7 +28,7 @@ const Eyes=(()=>{
     const brow=g.browPaths?profile(g.browPaths[i]):u=>browCenter-.047+.084*Math.sin(Math.PI*(u-.08))-.028*u**4;
     return {w,top,bottom,brow,at,project};
   }
-  function shadow(ctx,F,p,level,pattern){
+  function shadow(ctx,F,p,level,pattern,guide){
     const {w,top,bottom,brow,at,project}=F;
     const region=[at(-.1,-.42),at(-.1,.85),at(1.32,.85),at(1.32,-.42)];
     const left=Math.max(0,Math.floor(Math.min(...region.map(q=>q[0]))));
@@ -72,6 +72,7 @@ const Eyes=(()=>{
       }
       if(!amount&&!flash)continue;
       const k=4*(j*width+i);
+      if(guide){d[k+3]=255*clamp(amount*1.8+flash/55);continue}
       const light=(d[k]+2*d[k+1]+d[k+2])*.25;
       const a=level*smooth((light-17)/62);
       for(let c=0;c<3;c++){
@@ -129,12 +130,30 @@ const Eyes=(()=>{
     }
     ctx.restore();
   }
-  function paint(ctx,g,p,level,pattern='soft'){
+  const work=document.createElement('canvas'),temp=work.getContext('2d',{willReadFrequently:true});
+  function paint(ctx,g,p,level,pattern='soft',strokes,guide=false){
+    const target=strokes?temp:ctx;
+    let area;
+    if(strokes){
+      if(work.width!==ctx.canvas.width)work.width=ctx.canvas.width;
+      if(work.height!==ctx.canvas.height)work.height=ctx.canvas.height;
+      area=Brush.bounds(g,strokes,p.category,0,0,work.width,work.height);
+      if(area[2]<=0||area[3]<=0)return;
+      temp.save();temp.beginPath();temp.rect(...area);temp.clip();
+      temp.clearRect(...area);
+      // Only shadow samples the original illumination. Keep fine details
+      // on transparent pixels to preserve the space between lashes.
+      if(p.category==='eye')temp.drawImage(ctx.canvas,...area,...area);
+    }
     for(let i=0;i<2;i++){
       const f=frame(g,i);
       if(!f)continue;
-      if(p.category==='eye')shadow(ctx,f,p,level,pattern);
-      else details(ctx,f,p,level);
+      if(p.category==='eye')shadow(target,f,p,level,pattern,guide);
+      else details(target,f,p,level);
+    }
+    if(strokes){
+      Brush.composite(temp,g,strokes,p.category);
+      temp.restore();ctx.drawImage(work,...area,...area);
     }
   }
   return {paint};

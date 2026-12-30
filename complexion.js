@@ -124,8 +124,8 @@ const Complexion=(()=>{
     stencil(g,frame,x,y,w,h,strokes);
     const thumb=canvas.getContext('2d');
     thumb.drawImage(work,x,y,w,h);
-    thumb.globalCompositeOperation='source-in';
-    thumb.fillStyle='#af1a6ac4';thumb.fillRect(x,y,w,h);
+    thumb.save();thumb.globalCompositeOperation='source-in';
+    thumb.fillStyle='#af1a6ac4';thumb.fillRect(x,y,w,h);thumb.restore();
   }
   function bounds(source,frame){
     const xs=frame.face.map(q=>q[0]),ys=frame.face.map(q=>q[1]),pad=frame.w*.08;
@@ -139,6 +139,8 @@ const Complexion=(()=>{
     if(!tone||!amount)return;
     const {x,y,w,h}=bounds(source,frame);
     if(w<=0||h<=0)return;
+    const [left,top,sw,sh]=strokes?Brush.bounds(g,strokes,p.category,x,y,w,h):[x,y,w,h];
+    if(sw<=0||sh<=0)return;
     const {alpha,mw,k}=stencil(g,frame,x,y,w,h,strokes);
     // Estimate the low-frequency illumination field, then keep fine texture
     // from the original frame. The mask and RGB residual reject dark hair.
@@ -146,26 +148,41 @@ const Complexion=(()=>{
     const dh=detail.height=clamp(Math.round(dw*h/w),12,120);
     soft.drawImage(source,x,y,w,h,0,0,dw,dh);
     const blurred=soft.getImageData(0,0,dw,dh).data;
-    const pixels=ctx.getImageData(x,y,w,h),v=pixels.data;
+    const pixels=ctx.getImageData(left,top,sw,sh),v=pixels.data;
     const tint=rgb(p.color), matte=p.finish==='柔雾', glow=p.finish==='水光';
-    const cover=amount*(matte ? .85 : glow ? .76 : .65), light=L(...tint);
+    const powder=['cheek','glow','contour'].includes(p.category);
+    const cover=powder?amount:amount*(matte ? .85 : glow ? .76 : .65), light=L(...tint);
     const target=clamp(light-brightness,-82,82);
     const scale=(brightness+target)/Math.max(30,light);
     const colorShift=tint.map((c,i)=>c*scale-tone[i]);
     const strength=matte ? -.43 : glow ? .31 : .11;
     const lum=new Float32Array(dw*dh);
     for(let j=0;j<lum.length;j++)lum[j]=L(blurred[4*j],blurred[4*j+1],blurred[4*j+2]);
-    for(let row=0;row<h;row++){
+    for(let row=top-y;row<top-y+sh;row++){
       const arow=Math.floor(row*k)*mw;
       const v0=clamp((row+.5)*dh/h-.5,0,dh-1),j=Math.floor(v0),fy=v0-j;
       const y0=j*dw,y1=Math.min(j+1,dh-1)*dw;
-      for(let col=0;col<w;col++){
+      for(let col=left-x;col<left-x+sw;col++){
         const m=alpha[(arow+Math.floor(col*k))*4+3];
         if(!m)continue;
-        const i=(row*w+col)*4,r=v[i],green=v[i+1],b=v[i+2],local=L(r,green,b);
+        const i=((row-top+y)*sw+col-left+x)*4,r=v[i],green=v[i+1],b=v[i+2],local=L(r,green,b);
         const chroma=Math.abs(r-green-tone[0]+tone[1])+Math.abs(green-b-tone[1]+tone[2]);
         const a=m/255*cover*clamp((local/Math.max(24,brightness)-.35)*3.1)*clamp((96-chroma)/55);
         if(!a)continue;
+        // Only the skin stencil constrains hand-placed powder. Preserve local
+        // shading and pore contrast instead of airbrushing every pigment.
+        if(powder){
+          const sheen=clamp((local-brightness+40)/60);
+          for(let c=0;c<3;c++){
+            const base=v[i+c],ink=tint[c];
+            const reflected=(255-base)*ink/255;
+            if(p.category==='glow')v[i+c]+=a*reflected*(.54+.4*sheen);
+            else if(p.category==='contour')v[i+c]-=a*base*(1-ink/255)*.82;
+            else v[i+c]+=a*(.50*(ink*local/Math.max(light,55)-base)-.24*base*(1-ink/255)
+              +(p.finish==='珠光'?.15*sheen*reflected:0));
+          }
+          continue;
+        }
         const u=clamp((col+.5)*dw/w-.5,0,dw-1),l=Math.floor(u),fx=u-l,right=Math.min(dw-1,l+1);
         const broad=(lum[y0+l]*(1-fx)+lum[y0+right]*fx)*(1-fy)+(lum[y1+l]*(1-fx)+lum[y1+right]*fx)*fy;
         const high=Math.max(0,local-brightness-6);
@@ -174,7 +191,7 @@ const Complexion=(()=>{
         for(let c=0;c<3;c++)v[i+c]+=a*(colorShift[c]*t+relief+.24*(tone[c]-brightness-v[i+c]+local));
       }
     }
-    ctx.putImageData(pixels,x,y);
+    ctx.putImageData(pixels,left,top);
   }
   return {analyse,rank,apply,guide};
 })();

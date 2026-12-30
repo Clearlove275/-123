@@ -27,7 +27,7 @@ const Makeup = (() => {
       anchors:map([61,291,0,17,13,14,33,133,362,263])};
   }
   // Editable template. The first six controls describe the outer and inner lip contours.
-  const template=[[533,814],[792,810],[663,800],[663,885],[662,836],[662,836],
+  const template=[[533,814],[792,810],[663,800],[663,892],[662,836],[662,836],
     [410,505],[569,512],[737,512],[884,505]];
   function example(w,h) { return template.map(([x,y])=>[x*w/1254,y*h/1254]); }
   function manual(a) {
@@ -39,10 +39,10 @@ const Makeup = (() => {
         return [p[0]+k*(mid[0]-center[0]),p[1]+k*(mid[1]-center[1])+offset*n];
       });
     }
-    const upper=lip(t,[[0,0],[.09,.18],[.22,.62],[.34,1,-.021],[.41,1,-.032],
-      [.5,1],[.59,1,-.032],[.69,.9,-.017],[.84,.5],[.94,.2],[1,0]]);
-    const lower=lip(b,[[0,0],[.07,.21],[.17,.57],[.25,.78],[.39,.96],[.5,1],
-      [.63,.96],[.77,.78],[.86,.56],[.94,.22],[1,0]]);
+    const upper=lip(t,[[0,0],[.09,.24],[.22,.68],[.34,1,-.021],[.41,1,-.032],
+      [.5,1],[.59,1,-.032],[.69,.9,-.017],[.84,.58],[.94,.24],[1,0]]);
+    const lower=lip(b,[[0,0],[.07,.205],[.17,.52],[.25,.74],[.39,.955],[.5,1],
+      [.63,.95],[.77,.72],[.86,.48],[.94,.2],[1,0]]);
     const inside=[[0,0],[.09,.45],[.21,.72],[.38,.89],[.5,1],[.62,.89],[.8,.72],[.93,.43],[1,0]];
     const lids=[0,2].map(i=>[0,.12,.32,.5,.7,.88,1].map(f=>{
       const p=between(eye[i],eye[i+1],f);
@@ -126,11 +126,11 @@ const Makeup = (() => {
     for(let i=0;i<n;i++)light[i]=weight[i]>.01?light[i]/weight[i]:mean;
     return light;
   }
-  function lipstick(ctx,g,p,level,style='full',smoothing=68) {
+  function lipMask(ctx,g,edge=0) {
     const {upper,lower,up,down}=g;
     const span=distance(upper[0],upper.at(-1));
     if(span<5)return;
-    const outer=upper.concat(lower.slice(1,-1).reverse()), pad=Math.ceil(span*.04);
+    const outer=upper.concat(lower.slice(1,-1).reverse()), pad=Math.ceil(span*.09)+2;
     const xs=outer.map(v=>v[0]),ys=outer.map(v=>v[1]);
     const x=Math.max(0,Math.floor(Math.min(...xs))-pad), y=Math.max(0,Math.floor(Math.min(...ys))-pad);
     const w=Math.min(ctx.canvas.width,Math.ceil(Math.max(...xs))+pad)-x;
@@ -138,15 +138,32 @@ const Makeup = (() => {
     if(w<=0||h<=0)return;
     scratch.width=w; scratch.height=h;
     mask.translate(-x,-y);
-    mask.filter='blur('+Math.max(.45,span*.009)+'px)';
-    mask.beginPath();curve(mask,outer);mask.fillStyle='#fff';mask.fill();
-    if(distance(up[Math.floor(up.length/2)],down[Math.floor(down.length/2)])>span*.009){
-      mask.globalCompositeOperation='destination-out';
-      mask.filter='blur('+Math.max(.3,span*.003)+'px)';
-      mask.beginPath();curve(mask,up.concat(down.slice(1,-1).reverse()));mask.fill();
-      mask.strokeStyle='#fff';mask.lineWidth=span*.006;mask.stroke();
+    // Keep the feather outside the traced border. The signed adjustment
+    // is in % of mouth width and never expands into the oral cavity.
+    const reach=span*(.009+clamp(edge,-3,3)/100);
+    mask.beginPath();curve(mask,outer);
+    mask.lineJoin='round';mask.fillStyle=mask.strokeStyle='#fff';
+    mask.filter='blur('+Math.max(.35,span*.0055)+'px)';
+    mask.fill();
+    if(reach!==0){
+      if(reach<0)mask.globalCompositeOperation='destination-out';
+      mask.lineWidth=2*Math.abs(reach);mask.stroke();
     }
-    const alpha=mask.getImageData(0,0,w,h).data;
+    const dx=(upper.at(-1)[0]-upper[0][0])/span,dy=(upper.at(-1)[1]-upper[0][1])/span;
+    const separated=down.some(([u,v],i)=>(v-up[i][1])*dx-(u-up[i][0])*dy>span*.007);
+    if(separated){
+      mask.globalCompositeOperation='destination-out';
+      mask.filter='none';
+      mask.beginPath();curve(mask,up.concat(down.slice(1,-1).reverse()));mask.fill();
+      mask.lineWidth=Math.max(.55,span*.003);mask.stroke();
+    }
+    return {x,y,w,h,span};
+  }
+  function lipstick(ctx,g,p,{level,style='full',smoothing=68,edge,strokes}) {
+    const region=lipMask(ctx,g,edge);
+    if(!region)return;
+    const {x,y,w,h,span}=region,{upper,lower,down}=g;
+    let alpha=mask.getImageData(0,0,w,h).data;
     const pixels=ctx.getImageData(x,y,w,h),rgb=pixels.data;
     const tint=color(p.color), [coverage,shine]=material[p.finish];
     let sum=0,total=0;
@@ -157,6 +174,11 @@ const Makeup = (() => {
     if(!total)return;
     const mean=sum/total, exposure=clamp(1+(mean-137)/350,.72,1.16);
     const surface=lipSurface(rgb,alpha,w,h,span,Math.max(1,mean));
+    // A dab and a full coat use the same reference colour and surface.
+    if(strokes){
+      Brush.composite(mask,g,strokes,'lip');
+      alpha=mask.getImageData(0,0,w,h).data;
+    }
     const finishBlur={'哑光':.96,'丝绒':1,'缎光':.84,'水润':.64,'镜面':.5}[p.finish];
     const fill=finishBlur*clamp(smoothing/100);
     const inner=down[Math.floor(down.length/2)],outerLow=lower[Math.floor(lower.length/2)];
@@ -167,7 +189,7 @@ const Makeup = (() => {
     const sin=Math.sin(angle), cos=Math.cos(angle);
     const profile=style==='full'?null:lipProfile(g,span,cos,sin,style);
     for(let i=0;i<rgb.length;i+=4) {
-      let a=alpha[i+3]/255*level;
+      let a=alpha[i+3]/255*level/100;
       if(a===0)continue;
       if(profile)a*=profile(x+(i/4)%w+.5,y+Math.floor(i/4/w)+.5);
       const lum=luma(rgb[i],rgb[i+1],rgb[i+2]), diff=lum-mean;
@@ -228,23 +250,50 @@ const Makeup = (() => {
       }
     });
   }
-  function render(source,target,geo,layers,light='original') {
+  const eyeKeys=['eye','liner','brow','lash'];
+  function guide(source,g,key,layer,overlay){
+    if(key!=='lip'&&!eyeKeys.includes(key))
+      return Complexion.guide(source,g,layer.strokes,overlay);
+    overlay.width=source.width;overlay.height=source.height;
+    if(!layer.strokes?.length)return;
+    const ctx=overlay.getContext('2d');
+    if(key==='lip'){
+      const region=lipMask(ctx,g,layer.edge);
+      if(!region)return;
+      ctx.drawImage(scratch,region.x,region.y);
+    }else Eyes.paint(ctx,g,productById(layer.id),1,layer.pattern,null,true);
+    Brush.composite(ctx,g,layer.strokes,key);
+    ctx.save();ctx.globalCompositeOperation='source-in';ctx.fillStyle='#af1a6ac4';
+    ctx.fillRect(0,0,overlay.width,overlay.height);ctx.restore();
+  }
+  const order=['foundation','contour','cheek','eye','liner','lash','brow','glow','lip'];
+  function render(source,target,geo,layers,light='original',draft=null) {
     if(target.width!==source.width)target.width=source.width;
     if(target.height!==source.height)target.height=source.height;
     const ctx=target.getContext('2d',{willReadFrequently:true});
-    ctx.drawImage(source,0,0);
+    // During a drag, layers below the tool are fixed. Reuse those pixels,
+    // sampling the untouched source for skin tone and applying light last.
+    const start=draft?order.indexOf(draft.key):0;
+    if(start>0&&geo){
+      if(!draft.under){
+        draft.under=canvas();
+        const before=Object.fromEntries(order.slice(0,start).map(key=>[key,layers[key]]));
+        render(source,draft.under,geo,before);
+      }
+      ctx.drawImage(draft.under,0,0);
+    }else ctx.drawImage(source,0,0);
     if(!geo){Light.apply(target,light);return}
-    for(const key of ['foundation','contour','cheek','eye','liner','lash','brow','glow','lip']){
+    for(const key of order.slice(start)){
       const layer=layers[key];
-      if(!layer?.level||layer.hidden)continue;
+      if(!layer?.level||layer.hidden||layer.strokes?.length===0)continue;
       const p=productById(layer.id);
       if(!p)continue;
-      if(key==='foundation')Complexion.apply(source,ctx,geo,p,layer.level/100,layer.strokes);
-      else if(key==='lip')lipstick(ctx,geo,p,layer.level/100,layer.style,layer.smoothing);
-      else if(['eye','liner','brow','lash'].includes(key))Eyes.paint(ctx,geo,p,layer.level/100,layer.pattern);
+      if(key==='lip')lipstick(ctx,geo,p,layer);
+      else if(eyeKeys.includes(key))Eyes.paint(ctx,geo,p,layer.level/100,layer.pattern,layer.strokes);
+      else if(key==='foundation'||layer.strokes)Complexion.apply(source,ctx,geo,p,layer.level/100,layer.strokes);
       else powders(ctx,geo,p,layer.level/100);
     }
     Light.apply(target,light);
   }
-  return {geometry,manual,example,render,clamp};
+  return {geometry,manual,example,render,guide,clamp};
 })();

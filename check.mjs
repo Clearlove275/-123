@@ -165,10 +165,58 @@ function browserChecks(){
     check(distanceAt(apply([swept]),177,194)>0,'continuous brush interpolation');
     const guarded=apply([mark(145,142),mark(191,246),mark(19,15)]);
     check(!distanceAt(guarded,145,142)&&!distanceAt(guarded,191,246)&&!distanceAt(guarded,19,15),'manual exclusions');
+    const lipLayer={id:PRODUCTS[1].id,level:100};
+    function lipArea(edge){
+      Makeup.render(small,out,g,{lip:{...lipLayer,edge}});
+      const v=pixels(out);
+      let changed=0;
+      for(let y=210;y<264;y++)for(let x=140;x<240;x++)if(distanceAt(v,x,y)>16)changed++;
+      return changed;
+    }
+    check(lipArea(-2)<lipArea(0)&&lipArea(0)<lipArea(2),'signed lip edge control');
+    Makeup.render(small,out,g,{lip:lipLayer});
+    const fullLips=pixels(out);
+    check([[154,234],[225,233],[183,228],[197,228],[190,255],[177,253],[203,253]]
+      .every(([x,y])=>distanceAt(fullLips,x,y)>12),'corners, cupid bow and bottom rim covered');
+    check([[190,260],[191,222],[147,234],[231,231]]
+      .every(([x,y])=>!distanceAt(fullLips,x,y)),'skin beyond lip border unchanged');
+    Makeup.render(small,out,opened,{lip:{...lipLayer,edge:3}});
+    check(!distanceAt(pixels(out),190,240),'edge adjustment still protects open mouth');
+    const targets={foundation:[140,194],cheek:[140,194],contour:[140,194],glow:[140,194],
+      eye:[140,130],brow:[140,117],liner:[140,135],lash:[140,134],lip:[173,243]};
+    const marks={},hand={};
+    for(const [key,[x,y]] of Object.entries(targets)){
+      const dab={tool:'puff',r:key==='lip'?.08:.13,points:Brush.point(g,x,y,key)};
+      marks[key]=dab;
+      hand[key]={id:products(key)[0].id,level:92,strokes:[dab,dab]};
+      Makeup.render(small,out,g,{[key]:{...hand[key],strokes:[]}});
+      check(pixels(out).every((v,i)=>v===original[i]),key+' empty layer is bare');
+      let all=0;
+      for(const item of products(key)){
+        Makeup.render(small,out,g,{[key]:{...hand[key],id:item.id}});
+        const pix=pixels(out);
+        let local=0;
+        for(let k=0;k<pix.length;k++){
+          if(pix[k]===original[k])continue;
+          const dx=(k>>2)%360-x,dy=Math.floor((k>>2)/360)-y;
+          if(dx*dx+dy*dy>22*22)throw new Error('paint outside brush '+item.id);
+          local++;
+        }
+        if(!local)throw new Error('empty stroke '+item.id);
+        all++;
+      }
+      check(all===products(key).length,key+' all products paint locally');
+      Makeup.guide(small,g,key,hand[key],out);
+      check(pixels(out).some((v,i)=>i%4===3&&v>0),key+' guide covers painted feature');
+    }
+    check(Object.keys(cleanLook(hand)).length===9,'manual look validates across all categories');
+    check(!cleanLook({eye:{...hand.eye,strokes:[{tool:'puff',r:.12,points:[0]}]}}).eye,'bad manual layer never expands to automatic');
+    Makeup.render(small,out,opened,{lip:{...lipLayer,strokes:[{...marks.lip,r:.18,points:Brush.point(opened,190,240,'lip')}]}});
+    check(!distanceAt(pixels(out),190,240)&&distanceAt(pixels(out),190,249),'manual lips protect teeth');
     const fake=Array.from({length:478},(_,i)=>({x:i===33?.28:.62,y:.45}));
     const moved=fake.map(v=>({x:v.x+.001,y:v.y}));
     check(steadyFace(moved,fake,28)[0].x<moved[0].x&&steadyFace(moved,fake,240)===moved,'tracking jitter and reacquisition');
-    Practice.open();
+    Practice.open('foundation');
     check(!$('kit').hidden&&layers.foundation.strokes.length===0,'brush tray opens');
     layers.foundation.strokes.push(left);
     choose(products('foundation')[8]);
@@ -195,6 +243,31 @@ function browserChecks(){
     $('undo').onclick();check(layers.cheek,'undo');
     $('redo').onclick();check(!layers.cheek,'redo');
     $('undo').onclick();choose(PRODUCTS[0],62,'bitten');
+    $('handBase').click();
+    check(category==='lip'&&zoom&&!$('pad').hidden&&layers.lip.strokes.length===0,'lip tool focuses mouth');
+    for(const key of Object.keys(targets)){
+      $('categories').querySelector('[data-cat='+key+']').click();
+      check(Practice.isEditing()&&category===key&&!!layers[key].strokes,key+' switches in manual mode');
+      layers[key].strokes=[marks[key]];
+      if(key==='eye'){
+        $('patterns').lastElementChild.click();
+        check(layers.eye.pattern==='smoke'&&layers.eye.strokes.length===1,'pattern keeps painted area');
+      }
+    }
+    const proof=canvas();
+    render();
+    Makeup.render(base,proof,geo,layers,scene);
+    const expected=pixels(proof);
+    check(pixels(painted).every((v,i)=>v===expected[i]),'cached manual preview equals full render');
+    $('lipEdge').value='1.5';$('lipEdge').oninput();$('lipEdge').onchange();
+    $('wipe').click();
+    check(!layers.lip.strokes.length&&layers.eye.strokes.length===1,'wipe affects only current category');
+    $('undo').click();$('donePaint').click();
+    check(!zoom&&Object.values(layers).every(l=>l.strokes?.length===1),'nine independent layers survive undo and finish');
+    $('autoBase').click();
+    check(!layers.lip.strokes&&layers.lip.style==='full'&&layers.eye.strokes.length===1,'one-click full lips affects only lips');
+    $('undo').click();
+    check(layers.lip.edge===1.5&&layers.lip.style==='bitten','undo restores lip edge and style');
     const stored=JSON.stringify(cleanLook(layers));
     saveLook();$('lookName').value='试妆 <b>测试</b>';$('lookForm').requestSubmit();
     check(JSON.stringify(JSON.parse(localStorage.getItem(looksKey))[0].layers)===stored,'local look save');
@@ -245,9 +318,15 @@ function browserChecks(){
     await scan(generation);
     check(geo&&!manual,'switch to still model');
     check(geo.oval.length===36&&Complexion.rank(Complexion.analyse(base,geo)).length===48,'detected contour and recommendations');
+    const detected=pixels(base);
+    for(const key of ['lip','eye']){
+      const obj=canvas(),layer={id:products(key)[0].id,level:95};
+      Makeup.render(base,obj,geo,{[key]:layer});
+      check(pixels(obj).some((v,i)=>v!==detected[i]),'detected '+key+' renders');
+    }
     log.textContent+='ALL OK';
   }
-  run().catch(e=>{log.textContent+='FAIL '+e;log.style.color='red';cameraStop()}).finally(()=>clearInterval(task));
+  run().catch(e=>{log.textContent+='FAIL '+(e.stack||e);log.style.color='red';cameraStop()}).finally(()=>clearInterval(task));
 }
 const page=html.replace('<head>','<head><base href="'+root+'"><script>('+isolate+')()</script>')
   .replace('</body>','<script>('+browserChecks+')()</script></body>');
