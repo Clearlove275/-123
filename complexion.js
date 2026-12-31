@@ -72,12 +72,19 @@ const Complexion=(()=>{
       1.9779984951*l-2.428592205*m+.4505937099*s,
       .0259040371*l+.7827717662*m-.808675766*s];
   }
-  function rank(analysis,brand){
+  function difference(first,second){
+    const a=lab(rgb(first)),b=lab(rgb(second));
+    return Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+  }
+  function rank(analysis,brand,finish){
     if(analysis.warning||!analysis.tone)return [];
     const [light,a,b]=lab(analysis.tone);
     return PRODUCTS.filter(p=>p.category==='foundation'&&(!brand||brand===p.brand)).map(p=>{
       const [l,u,v]=lab(rgb(p.color));
-      return {p,d:Math.hypot(l-light,u-a,v-b)};
+      // Finish is only a tie-breaker among close shades. Never select a
+      // distant shade just to satisfy the user's skin-finish preference.
+      const d=Math.hypot(l-light,u-a,v-b);
+      return {p,d:d-(finish&&p.finish===finish ? .027 : 0)};
     }).sort((x,y)=>x.d-y.d).map(row=>row.p);
   }
   function stencil(g,frame,x,y,w,h,strokes){
@@ -185,15 +192,21 @@ const Complexion=(()=>{
         }
         const u=clamp((col+.5)*dw/w-.5,0,dw-1),l=Math.floor(u),fx=u-l,right=Math.min(dw-1,l+1);
         const broad=(lum[y0+l]*(1-fx)+lum[y0+right]*fx)*(1-fy)+(lum[y1+l]*(1-fx)+lum[y1+right]*fx)*fy;
-        const high=Math.max(0,local-brightness-6);
-        const relief=(broad-brightness)*(-.095)+(local-broad)*(matte ? -.32 : -.19)+strength*high;
+        // Keep fine pores visible and tone down small high-contrast blemishes.
+        // Specular response depends on local illumination and finish. A shadow
+        // beside the nose should not be softened like a bright forehead.
+        const residual=local-broad;
+        const detail=clamp((Math.abs(residual)-3)/21);
+        const texture=(matte ? .13 : .07)+detail*(matte ? .32 : .24);
+        const high=Math.max(0,local-brightness-6)*clamp((broad-brightness+25)/29);
+        const relief=(broad-brightness)*(-.095)-residual*texture+strength*high;
         const t=clamp(local/Math.max(brightness,30),.43,1.12);
         for(let c=0;c<3;c++)v[i+c]+=a*(colorShift[c]*t+relief+.24*(tone[c]-brightness-v[i+c]+local));
       }
     }
     ctx.putImageData(pixels,left,top);
   }
-  return {analyse,rank,apply,guide};
+  return {analyse,rank,apply,guide,difference};
 })();
 
 // Preview colour transforms only. They never feed back into matching.

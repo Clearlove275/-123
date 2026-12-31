@@ -265,10 +265,76 @@ function browserChecks(){
     check($('kit').hidden&&$('coverageMap').hidden&&layers.foundation.strokes.length===1,'finish retains mask');
     $('autoBase').click();check(!layers.foundation.strokes,'restore automatic coverage');
     $('undo').click();
+    const pencil={tool:'brush',flow:true,points:[],pressures:[],r:.12};
+    Brush.add(pencil,Brush.point(g,140,179),.1);
+    Brush.add(pencil,Brush.point(g,140,200),.95);
+    check(validStrokes([pencil])&&pencil.pressures.at(-1)>.7,'pen pressure interpolated and validated');
+    check(!validStrokes([{...pencil,pressures:[1]}]),'reject invalid pressure samples');
+    const low=apply([{...left,pressures:[.1]}]),high=apply([{...left,pressures:[1]}]);
+    check(distanceAt(low,140,194)<distanceAt(high,140,194),'pen pressure changes pigment deposit');
+    const applyPen=apply([JSON.parse(JSON.stringify(pencil))]);
+    check(apply([pencil]).every((v,i)=>v===applyPen[i]),'angled brush replay');
+    const {sets,history:study,recommend,compose,period}=LookBook;
+    const winter=new Date(2026,11,31,9),late=new Date(2026,11,31,20);
+    check(period(winter).active&&!period(new Date(2027,2,1)).active,'trend window expires');
+    const picks=recommend({now:winter}),trends=recommend({now:winter,tab:'trend'});
+    check(sets.length===18&&picks.filter(s=>s.depth===0).length===10,'18 looks including ten lightweight options');
+    check(picks.slice(0,3).every(s=>s.depth===0)&&picks[0].name!==recommend({now:late})[0].name,'light and time-aware cold start');
+    check(trends.length===10&&trends.every(s=>LookBook.sources[s.source]?.url.startsWith('https://')),'seasonal picks have sources');
+    check(recommend({now:new Date(2027,2,1)}).every(s=>!s.reason.includes('本季灵感')),'no expired promotion');
+    check(recommend({skin:'dry',now:winter})[0].finish==='水光'&&recommend({skin:'oily',now:winter})[0].finish==='柔雾','finish responds to skin type');
+    for(const set of sets){
+      const originalSet=compose(set,analysis,null,'any',false),lightSet=compose(set,analysis,null,'any',true);
+      if(!Object.keys(originalSet).every(k=>lightSet[k].level<originalSet[k].level&&productById(originalSet[k].id)?.category===k))
+        throw new Error('invalid recipe '+set.name);
+      Makeup.render(small,out,g,originalSet);
+      if(!pixels(out).some((v,i)=>v!==original[i]))throw new Error('blank look '+set.name);
+    }
+    check(true,'all look previews and lighter levels');
+    const snow=sets.find(s=>s.name==='初雪微红');
+    const oil=compose(snow,analysis,null,'oily',false),dry=compose(snow,analysis,null,'dry',false);
+    check(oil.glow.level<dry.glow.level,'skin preference adjusts highlight');
+    check(!compose(snow,partialAnalysis,null,'dry').foundation,'no auto foundation without valid sample');
+    check(compose(snow,{tone:[95,61,46],brightness:70},null,'any').glow.level<dry.glow.level,'deep skin highlight adaptation');
+    const saved=[{name:'sample',layers:{lip:{id:'lip-Dior-999',level:95,style:'bitten',strokes:[marks.lip]},
+      liner:{id:'liner-CHANEL-88',level:68},cheek:{id:'cheek-NARS-888',level:41}}}];
+    const custom=recommend({now:winter,saved})[0];
+    check(custom.custom&&custom.layers.lip.level<50&&custom.layers.lip.style==='bitten'&&
+      !custom.layers.lip.strokes&&!custom.layers.liner&&custom.layers.cheek.id==='cheek-NARS-888','remix preserves shade pairing without face-specific placement');
+    check(study(Array(20).fill(saved[0])).rows.length===12&&!study([{layers:{foundation:oil.foundation}}]).rows.length,'bounded relevant history');
+    check(recommend({saved,now:winter}).find(s=>s.name==='丝绒红毯').weight>picks.find(s=>s.name==='丝绒红毯').weight,'matching pair boosts recommendations');
+    for(const tab of ['all','you','trend'])for(const filter of ['通勤','日常','约会','聚会']){
+      const light=recommend({tab,filter,saved,now:winter,onlyLight:true});
+      if(!light.length||light.some(s=>s.depth||s.scene!==filter))throw new Error('light options '+tab+filter);
+    }
+    check(true,'light options in every tab and scene');
+    const previous=JSON.stringify(layers);
+    looks.unshift(saved[0]);
     recipes();
     check($('looksGrid').children.length===3,'recipe previews');
-    $('looksGrid').children[1].click();
-    check(layers.eye.pattern==='wing'&&layers.foundation.strokes.length===1&&layers.contour,'recipe keeps hand-painted base');
+    check($('looksGrid').firstChild.dataset.look==='我的轻妆版','saved look remix is featured');
+    $('onlyLight').click();
+    check($('bookPages').textContent.includes('11 套'),'light filter includes personalized look');
+    $('skinKind').value='dry';$('skinKind').onchange({target:$('skinKind')});
+    $('useLooks').click();
+    check($('bookPages').textContent.includes('10 套')&&!$('looksGrid').querySelector('[data-look=我的轻妆版]'),'opt out removes remix');
+    looks.shift();
+    $('onlyLight').click();
+    check(LookBook.loadPrefs().skin==='dry'&&!LookBook.loadPrefs().history,'skin and history opt-out persist locally');
+    $('bookTabs').querySelector('[data-tab=trend]').click();
+    check($('bookPages').textContent.includes('10 套'),'trend tab count');
+    $('looksGrid').querySelector('.lookInfo').click();
+    check($('bookDetail').querySelector('a').href.startsWith('https://'),'trend details and attribution');
+    $('backBook').click();
+    $('bookTabs').querySelector('[data-tab=all]').click();
+    $('occasion').value='聚会';$('occasion').onchange({target:$('occasion')});
+    $('nextBook').click();
+    $('lighter').click();
+    check(JSON.stringify(layers)===previous,'preview settings do not edit live makeup');
+    $('looksGrid').querySelector('[data-look=杏金日落] .wearLook').click();
+    check(layers.eye.pattern==='wing'&&layers.foundation.strokes.length===1&&layers.contour&&layers.lip.level<50,'light recipe keeps hand-painted base');
+    $('undo').click();check(JSON.stringify(layers)===previous,'undo full recipe');
+    $('redo').click();
     await new Promise(r=>setTimeout(r,80));
     for(const c of Object.keys(CATEGORIES))choose(products(c)[0]);
     check(Number($('count').textContent)===9,'nine makeup layers');

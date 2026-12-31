@@ -5,6 +5,9 @@ function validStrokes(strokes){
   return Array.isArray(strokes)&&strokes.length<=256&&strokes.every(s=>
     s&&Brush.tools.includes(s.tool)&&Number.isFinite(s.r)&&s.r>=.01&&s.r<=.25&&
     Array.isArray(s.points)&&s.points.length>=2&&s.points.length<=4096&&s.points.length%2===0&&
+    (s.flow===undefined||typeof s.flow==='boolean')&&
+    (s.pressures===undefined||(Array.isArray(s.pressures)&&s.pressures.length===s.points.length/2&&
+      s.pressures.every(n=>Number.isFinite(n)&&n>=0&&n<=1)))&&
     s.points.every(n=>Number.isFinite(n)&&Math.abs(n)<=2.01));
 }
 const patterns={soft:'日常晕染',wing:'眼尾加深',smoke:'烟熏'};
@@ -35,7 +38,7 @@ const Practice=(()=>{
   }
   function finish(){
     pointer=null;stroke=null;
-    $('halo').hidden=true;
+    $('halo').hidden=true;$('halo').style.transform='';
     if(raf){cancelAnimationFrame(raf);raf=0;render()}
   }
   function preview(){
@@ -164,7 +167,9 @@ const Practice=(()=>{
       if(!marks.length&&(tool==='blend'||tool==='erase'))return toast('请先用前两种工具上妆');
       if(!layers[category].level)return toast('请先调高上妆浓度');
       const mark={tool,r:Number($('radius').value)/100,points:[]};
-      if(!Brush.add(mark,position(e)))return;
+      if(tool==='brush')mark.flow=true;
+      if(e.pointerType==='pen')mark.pressures=[];
+      if(!Brush.add(mark,position(e),e.pressure))return;
       e.preventDefault();pad.setPointerCapture(e.pointerId);
       remember();delete layers[category].resumeAuto;pointer=e.pointerId;stroke=mark;marks.push(mark);
       $('wipe').disabled=false;updateLevel();
@@ -173,7 +178,14 @@ const Practice=(()=>{
     pad.onpointermove=e=>{
       if(!editing||!geo||(pointer!==null&&pointer!==e.pointerId))return;
       const pt=position(e);
-      if(stroke&&Brush.add(stroke,pt))queue();
+      if(stroke&&Brush.add(stroke,pt,e.pressure)){
+        if(stroke.flow){
+          const a=stroke.points,b=Math.max(0,a.length-8);
+          const angle=Math.atan2(a.at(-1)-a[b+1],a.at(-2)-a[b]);
+          $('halo').style.transform='translate(-50%,-50%) rotate('+angle+'rad)';
+        }
+        queue();
+      }
     };
     pad.onpointerup=pad.onpointercancel=pad.onlostpointercapture=e=>{
       if(pointer===e.pointerId){finish();teach()}
@@ -210,35 +222,4 @@ function steadyFace(face,last,dt){
     const gain=Math.min(1,floor+Math.hypot(dx,dy)*21/span);
     return {x:q.x+dx*gain,y:q.y+dy*gain};
   });
-}
-
-function recipes(){
-  if(!geo||manual)return toast('请先完成五官定位');
-  const {snap,fixed}=snapshot();
-  const baseShade=Complexion.rank(Complexion.analyse(snap,fixed))[0];
-  const sets=[
-    ['雾粉通勤','柔雾玫瑰 · 自然眉眼','soft',[
-      ['lip','Dior','720',72],['eye','M·A·C','Haux',48],['cheek','NARS','900',36],['brow','CHANEL','808',46],['lash','YSL','Brown',54]]],
-    ['杏金日落','暖杏珠光 · 棕色眼尾','wing',[
-      ['lip','M·A·C','Chili',69],['eye','M·A·C','Amber Lights',76],['cheek','NARS','777',47],['contour','Armani','90',32],['liner','CHANEL','20',61],['glow','Dior','001',36]]],
-    ['丝绒红毯','复古红唇 · 深棕烟熏','smoke',[
-      ['lip','Dior','999',92],['eye','M·A·C','Espresso',68],['cheek','NARS','888',30],['liner','CHANEL','88',74],['lash','YSL','Black',80],['contour','CHANEL','390',48]]]
-  ];
-  openDialog('推荐妆容','<div id="looksGrid"></div><p class="caption">整套试用会替换当前彩妆，可撤销。'+
-    (layers.foundation?'保留当前底妆与笔触。':baseShade?'底妆搭配原图肤色的近似色。':'取样条件不足，本次不加底妆。')+'</p>',true);
-  for(const [name,desc,pattern,items] of sets){
-    const look={};
-    if(layers.foundation)look.foundation=layers.foundation;
-    else if(baseShade)look.foundation={id:baseShade.id,level:45};
-    for(const [key,brand,code,level] of items)look[key]={id:key+'-'+brand+'-'+code,level};
-    look.eye.pattern=pattern;
-    const b=document.createElement('button');
-    b.innerHTML='<canvas></canvas><span><strong>'+name+'</strong><small>'+desc+'</small><i>试用整套</i></span>';
-    Makeup.render(snap,b.querySelector('canvas'),fixed,look,scene);
-    b.onclick=()=>{
-      remember();layers=cleanLook(look);category='lip';toggleSplit(false);syncHistory();modal.close();
-      toast('已试用「'+name+'」，可在当前妆容里逐件调整');
-    };
-    $('looksGrid').append(b);
-  }
 }

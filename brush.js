@@ -23,7 +23,7 @@ const Brush=(()=>{
     const u=x-(a+c)/2,v=y-(b+d)/2;
     return [Math.round((u*w+v*h)/n*1024)/1024,Math.round((v*w-u*h)/n*1024)/1024];
   }
-  function stamp(coverage,tool,cx,cy,r,precise){
+  function stamp(coverage,tool,cx,cy,r,precise,angle,pressure){
     const x0=Math.max(0,Math.floor(cx-r)),y0=Math.max(0,Math.floor(cy-r));
     const x1=Math.min(size,Math.ceil(cx+r)),y1=Math.min(size,Math.ceil(cy+r));
     const step=Math.max(1,Math.round(r*.26));
@@ -32,12 +32,14 @@ const Brush=(()=>{
       if(from>=to)return;
       buffer.set(coverage.subarray(from,to),from);
     }
+    const cos=Math.cos(angle),sin=Math.sin(angle);
     const weight=tool==='puff' ? (precise ? .76 : .52) : tool==='brush' ? (precise ? .57 : .27) : .96;
     for(let j=y0;j<y1;j++)for(let i=x0;i<x1;i++){
       const idx=j*size+i,dx=(i-cx)/r,dy=(j-cy)/r;
-      const q=tool==='brush'?dx*dx+dy*dy*2.15:dx*dx+dy*dy;
+      const cross=dy*cos-dx*sin;
+      const q=dx*dx+dy*dy+(tool==='brush'?1.15*cross*cross:0);
       if(q>=1)continue;
-      const a=weight*(1-q)**(precise&&tool!=='blend'?1.15:2),old=coverage[idx];
+      const a=weight*pressure*(1-q)**(precise&&tool!=='blend'?1.15:2),old=coverage[idx];
       if(tool==='erase')coverage[idx]=old*(1-a);
       else if(tool==='blend'){
         if(i<step||i>=size-step||j<step||j>=size-step)continue;
@@ -58,9 +60,15 @@ const Brush=(()=>{
     if(strokes.length!==completed||tail!==(strokes.at(-1)?.points.length||0)){
       const precise=['lip','liner','lash','brow'].includes(key);
       for(let k=Math.max(0,completed-1);k<strokes.length;k++){
-        const {tool,r,points}=strokes[k];
-        for(let j=k===completed-1?tail:0;j<points.length;j+=2)
-          stamp(coverage,tool,(points[j]+1)*unit,(points[j+1]+.8)*unit,r*unit,precise);
+        const {tool,r,points,flow,pressures}=strokes[k];
+        for(let j=k===completed-1?tail:0;j<points.length;j+=2){
+          // Look backwards only so replay and incremental drawing agree.
+          const back=Math.max(0,j-6);
+          const angle=flow&&j?Math.atan2(points[j+1]-points[back+1],points[j]-points[back]):0;
+          const force=pressures?.[j/2]??1;
+          stamp(coverage,tool,(points[j]+1)*unit,(points[j+1]+.8)*unit,
+            r*unit*(.69+.31*force),precise,angle,.3+.7*force);
+        }
         state.tail=points.length;
       }
       state.completed=strokes.length;
@@ -92,14 +100,19 @@ const Brush=(()=>{
     return [left,top,right-left,bottom-top];
   }
   // Distance-driven resampling keeps opacity independent of pointer event rate.
-  function add(stroke,pt){
+  function add(stroke,pt,pressure=1){
     if(!pt||pt.some(x=>!Number.isFinite(x)||Math.abs(x)>2))return false;
-    const {points,r,tool}=stroke;
-    if(!points.length){points.push(...pt);return true}
+    const {points,r,tool,pressures}=stroke;
+    const force=Number.isFinite(pressure)?Math.round(Math.min(1,Math.max(0,pressure))*100)/100:1;
+    if(!points.length){points.push(...pt);pressures?.push(force);return true}
     const x=points.at(-2),y=points.at(-1),dx=pt[0]-x,dy=pt[1]-y,dist=Math.hypot(dx,dy);
     const step=r*(tool==='puff' ? .52 : tool==='blend' ? .22 : .25);
-    if(dist<step)return false;
-    for(let i=step;i<=dist&&points.length<4096;i+=step)points.push(x+dx*i/dist,y+dy*i/dist);
+    if(dist<step||points.length>=4096)return false;
+    const last=pressures?.at(-1)??1;
+    for(let i=step;i<=dist&&points.length<4096;i+=step){
+      points.push(x+dx*i/dist,y+dy*i/dist);
+      pressures?.push(Math.round(100*(last+(force-last)*i/dist))/100);
+    }
     return true;
   }
   return {point,composite,add,tools,axis,bounds};
