@@ -1,6 +1,6 @@
 # MirrorMe 妆镜
 
-一个直接在浏览器中运行的中文试妆间。内置示范人像，也可以选择单人正脸照片或开启实时相机。支持 9 类彩妆叠加、全部 135 款产品局部手涂、按肤色选粉底、整套试妆及同帧色号对比。
+一个直接在浏览器中运行的中文试妆间。内置示范人像，也可以选择单人正脸照片或开启实时相机。支持 9 类彩妆叠加、全部 225 个色号选项局部手涂、按肤色选粉底、整套试妆及同帧色号对比。
 
 **色彩、亮度、涂抹浓度、光泽与包装插图都是模拟值，尚未经过实物试色校准。** 不同光线、原有妆容、设备和屏幕都可能影响预览。
 
@@ -19,7 +19,7 @@ python -m http.server 8000 --bind 127.0.0.1
 ## 试妆流程
 
 1. 先用示范人像试色，或选择「上传照片」「开启相机」。正对镜头，避免逆光和浓妆。
-2. 切换品牌和品类，点击色号。首次进入底妆或更换粉底品牌时，会尝试选中该品牌里接近原图肤色的一款。唇妆提供满唇、渐变与咬唇。每层都可调整浓度或单独移除。
+2. 切换品牌和品类，点击色号。放大镜搜索支持中英文品牌和多词组合，例如「倩碧 黑樱桃」「CT 哑光」「美宝莲 口红」。首次进入底妆或更换粉底品牌时，会尝试选中该品牌里接近原图肤色的一款。唇妆提供满唇、渐变与咬唇。每层都可调整浓度或单独移除。
 3. 用「妆前对比」拖动分界线查看同一光照下的妆前与妆后。「色号对比」固定当前画面、其他图层和涂法，支持双图与四宫格。点击「保存对比」可导出带商品信息和光照名称的 JPEG。
 4. 点击爱心收藏单品，或用「保存搭配」为整套组合命名。在「我的收藏 → 搭配」可预览清单、试用和删除。应用后可撤销或重做。
 5. 识别不准时，点击画面右上角的五官图标，调整嘴角、唇峰、唇缝及眼角。视频需先定格。切换回示范模特会清除当前试妆画面。
@@ -31,7 +31,7 @@ python -m http.server 8000 --bind 127.0.0.1
 ## 九类手涂
 
 1. 选中品类和色号，点击「手涂」或「手动上妆」。当前品类从空白开始，其他品类保留。使用实时相机时会先定格并停止视频流。手涂唇妆和眉眼会自动放大，可点放大镜看全脸。
-2. 用鼠标或手指在脸上点按、拖动，重复经过可叠加。可以直接跳转品类或按工具区的「下一步」练习。切换色号、调整浓度、唇纹遮盖、唇缘与眼影画法都会保留笔触。
+2. 用鼠标或手指在脸上点按、拖动，重复经过可叠加。可以直接跳转品类或按工具区的「下一步」练习。切换色号、调整浓度、唇缘与眼影画法都会保留笔触。
 3. 用「晕染」柔化过渡，用「擦除」减淡局部，用「清空笔触」重画当前品类。一次按下到抬起记作一笔，每类最多 256 笔，支持撤销和重做。
 4. 点击「查看覆盖」检查当前品类的落笔区域。玫红色提示不会导出。点「查看妆效」返回。
 5. 点「完成」收起工具，点「继续涂抹」可以补妆。点击一键按钮恢复当前品类的自动效果，其他品类的笔触不变。「保存搭配」会保存每类的相对笔触。更换人物时，唇妆按嘴角位置和嘴宽映射，其他笔触按双眼外眼角映射，不同脸型可能需要重画。
@@ -47,7 +47,8 @@ python -m http.server 8000 --bind 127.0.0.1
 ## 眼影、唇妆和搭配
 
 - 眼影可选「日常晕染」「眼尾加深」「烟熏」。沿上眼睑构造眼窝过渡、外眼角和睫毛根部，再按质地调整眼皮中央的反光。下眼影仅延伸至下眼睑外侧。手动五官校准时，下眼睑和眉形由眼角估计。
-- 选择唇膏后，浓度控制上色用量，「唇纹遮盖」控制细纹反差。即使相同数值，丝绒、哑光和镜面唇蜜的遮盖与反光也会不同。调整前后可以放大检查唇部。
+- 唇妆包含 7 个品牌的 74 个选项。产品的模拟质地和局部用量共同决定显色、唇纹柔化程度与反光。薄涂保留更多原唇色和纹理，叠涂会提高覆盖度。手涂只影响落笔范围，渐变和咬唇边缘保留更多纹理。
+- 旧版搭配继续保留色号、涂法、浓度、唇缘与手涂笔触。读取时忽略旧的独立唇纹遮盖数值。
 - 「推荐妆容」包含雾粉通勤、杏金日落和丝绒红毯。每套都使用同一张当前画面预览。试用时保留当前底妆，没有底妆且取样有效时加入相近色。其余彩妆会替换，可整套撤销。
 - 视频模式对微小抖动进行平滑，大幅动作和重新定位时优先使用新检测结果。
 
@@ -85,9 +86,19 @@ python -m http.server 8000 --bind 127.0.0.1
 | 睫毛膏 | YSL [Lash Clash](https://www.yslbeautyus.com/our-news/drop-the-look/episode-2.html) | 2 |
 | 修容 | Armani [Luminous Silk Glow Liquid Bronzer](https://www.giorgioarmanibeauty-usa.com/makeup/face/luminous-silk-collection/luminous-silk-glow-liquid-bronzer/A2600.html) | 3 |
 | 修容 | CHANEL [Les Beiges Healthy Glow Bronzing Cream](https://www.chanel.com/us/makeup/p/185395/les-beiges-healthy-glow-bronzing-cream/) | 2 |
-| **合计** | **6 个品牌，9 个品类** | **135** |
+| 唇妆 | Maybelline [Super Stay Matte Ink](https://www.maybelline.com/lip-makeup/lipstick/superstay-matte-ink-liquid-lipstick) | 12 |
+| 唇妆 | Charlotte Tilbury [Matte Revolution](https://www.charlottetilbury.com/us/product/build-your-own-matte-revolution-lipstick-kit) | 10 |
+| 唇妆 | Fenty Beauty [Gloss Bomb Universal Lip Luminizer](https://fentybeauty.com/products/gloss-bomb-universal-lip-luminizer-fuy) | 6 |
+| 唇妆 | Clinique [Almost Lipstick](https://www.clinique.com/products/almost-lipstick-in-black-honey-pink-honey-and-nude-honey) | 4 |
+| 腮红 | Rare Beauty [Soft Pinch Liquid Blush](https://www.rarebeauty.com/products/soft-pinch-liquid-blush) | 13 |
+| 高光 | Rare Beauty [Positive Light Liquid Luminizer](https://www.rarebeauty.com/products/positive-light-liquid-luminizer-1) | 8 |
+| 眼影 | Bobbi Brown [Long-Wear Cream Eyeshadow Stick](https://www.bobbibrowncosmetics.com/product/2330/24845/makeup/eyes/eyeshadow/long-wear-cream-eyeshadow-stick) | 12 |
+| 眉笔 | Benefit [Precisely, My Brow Pencil](https://www.benefitcosmetics.com/en-us/product/precisely-my-brow-eyebrow-pencil-BM93.html) | 12 |
+| 睫毛膏 | L’Oréal Paris [Voluminous Original](https://www.lorealparisusa.com/makeup/eye/mascara/voluminous-original-washable-bold-eye-mascara-950-deep-burgundy) | 5 |
+| 眼线 | Urban Decay [24/7 Glide-On](https://www.urbandecay.com/24-7-glide-on-eye-pencil/3605971888663.html) | 8 |
+| **合计** | **15 个品牌，9 个品类** | **225** |
 
-商品名称和色号参考上述公开页面。Dior 的 24 款粉底取自品牌色样 JPEG 中央区域，横向取 20% 至 80%，纵向取 20% 至 85%，分通道计算 RGB 中位数。点击商品名可查看参考色值、色样原图链接或估算说明。其他色值、中文色调名和材质参数均为演示用近似值。图片取色没有经过真人上脸或仪器校准。项目与所列品牌没有合作或认证关系。
+商品名称和色号参考上述公开页面，各市场在售情况可能不同。新增系列的颜色、唇妆显色与反光参数均为近似模拟。Dior 的 24 款粉底取自品牌色样 JPEG 中央区域，横向取 20% 至 80%，纵向取 20% 至 85%，分通道计算 RGB 中位数。点击商品名可查看参考色值、色样原图链接或估算说明。其他色值、中文色调名和材质参数均为演示用近似值。图片取色没有经过真人上脸或仪器校准。项目与所列品牌没有合作或认证关系。
 
 ## 识别与数据处理
 
@@ -107,4 +118,4 @@ python -m http.server 8000 --bind 127.0.0.1
 node check.mjs
 ```
 
-在浏览器中打开命令输出的临时 HTML 路径，保持前台，等待显示 **ALL OK**。测试使用内置人像、合成色块、模拟视频流和独立的内存存储，不请求真实相机权限。测试覆盖 135 个选项的一键渲染差异和局部手涂边界、唇峰与下唇的满唇覆盖、九层手涂的切换与保存、唇纹反差、三种眼影画法、手动涂抹与撤销、覆盖提示隔离、整套搭配、取样与排序、异常光照、局部裁切、底妆边界、材质反光、妆前妆后光照一致性、唇缝排除、涂法、图层、撤销重做、收藏恢复、对比图片编码及视频切换。人脸识别测试需要联网下载模型。仅需离线验证渲染和交互时，可在检查页地址末尾加上 `#offline`，此时跳过模型下载与动态追踪测试。
+在浏览器中打开命令输出的临时 HTML 路径，保持前台，等待显示 **ALL OK**。测试使用内置人像、合成色块、模拟视频流和独立的内存存储，不请求真实相机权限。测试覆盖 225 个选项的一键渲染差异和局部手涂边界、唇峰与下唇的满唇覆盖、九层手涂的切换与保存、唇纹与用量及材质联动、兼容旧搭配、中英文品牌搜索、三种眼影画法、手动涂抹与撤销、覆盖提示隔离、整套搭配、取样与排序、异常光照、局部裁切、底妆边界、材质反光、妆前妆后光照一致性、唇缝排除、涂法、图层、撤销重做、收藏恢复、对比图片编码及视频切换。人脸识别测试需要联网下载模型。仅需离线验证渲染和交互时，可在检查页地址末尾加上 `#offline`，此时跳过模型下载与动态追踪测试。

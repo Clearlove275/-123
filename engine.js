@@ -66,7 +66,19 @@ const Makeup = (() => {
     }
     ctx.closePath();
   }
-  const material={'哑光':[.99,.06],'丝绒':[.93,.24],'缎光':[.86,.6],'水润':[.7,1.02],'镜面':[.54,1.65]};
+  // Material constants are visual estimates. Colour opacity, reflected light
+  // and filling of fine grooves all respond to the same local coat.
+  const material={
+    '哑光':   {opacity:.98,shine:.06,fill:.76,build:.22},
+    '丝绒':   {opacity:.96,shine:.21,fill:.94,build:.29},
+    '缎光':   {opacity:.86,shine:.60,fill:.72,build:.12},
+    '水润':   {opacity:.69,shine:1.02,fill:.52,build:.04},
+    '镜面':   {opacity:.51,shine:1.65,fill:.51,build:0},
+    ink:      {opacity:.99,shine:.05,fill:.82,build:.36},
+    softMatte:{opacity:.92,shine:.16,fill:.87,build:.17},
+    sheer:    {opacity:.39,shine:.88,fill:.31,build:-.14},
+    pearlGloss:{opacity:.42,shine:1.56,fill:.49,build:-.04}
+  };
   // Project the four contours onto the mouth axis. A lookup table keeps
   // feathering relative to each lip, even when the face tilts or lips part.
   function lipProfile(g,span,cos,sin,style) {
@@ -159,13 +171,14 @@ const Makeup = (() => {
     }
     return {x,y,w,h,span};
   }
-  function lipstick(ctx,g,p,{level,style='full',smoothing=68,edge,strokes}) {
+  function lipstick(ctx,g,p,{level,style='full',edge,strokes}) {
     const region=lipMask(ctx,g,edge);
     if(!region)return;
     const {x,y,w,h,span}=region,{upper,lower,down}=g;
     let alpha=mask.getImageData(0,0,w,h).data;
     const pixels=ctx.getImageData(x,y,w,h),rgb=pixels.data;
-    const tint=color(p.color), [coverage,shine]=material[p.finish];
+    const tint=color(p.color);
+    const {opacity,shine,fill,build}=material[p.formula||p.finish];
     let sum=0,total=0;
     for(let i=0;i<rgb.length;i+=4){
       sum+=alpha[i+3]*luma(rgb[i],rgb[i+1],rgb[i+2]);
@@ -179,8 +192,6 @@ const Makeup = (() => {
       Brush.composite(mask,g,strokes,'lip');
       alpha=mask.getImageData(0,0,w,h).data;
     }
-    const finishBlur={'哑光':.96,'丝绒':1,'缎光':.84,'水润':.64,'镜面':.5}[p.finish];
-    const fill=finishBlur*clamp(smoothing/100);
     const inner=down[Math.floor(down.length/2)],outerLow=lower[Math.floor(lower.length/2)];
     const lo=between(inner,outerLow,.42);
     const glossWidth=clamp(distance(inner,outerLow)/span,.05,.35);
@@ -192,12 +203,16 @@ const Makeup = (() => {
       let a=alpha[i+3]/255*level/100;
       if(a===0)continue;
       if(profile)a*=profile(x+(i/4)%w+.5,y+Math.floor(i/4/w)+.5);
+      // The same deposit drives both pigment and smoothing, including
+      // gradient edges and repeated dabs in hand-painted areas.
+      if(a<=0)continue;
+      const deposit=a*(1+build*(1-a));
       const lum=luma(rgb[i],rgb[i+1],rgb[i+2]), diff=lum-mean;
       const broad=surface[i/4],detail=lum-broad;
       // Reduce fine creases separately from the volume and mouth seam.
       const seam=clamp((lum/Math.max(broad,1)-.24)*2.45);
       const groove=clamp((broad-lum)/Math.max(1,broad)*3.2);
-      const attenuation=fill*seam*(.59+.29*a)*(1-.58*groove**2);
+      const attenuation=fill*deposit*(1.34-.34*deposit)*seam*(1-.69*groove**2);
       const corrected=diff-detail*attenuation;
       const relief=clamp(1+corrected/Math.max(65,mean)*.99,.14,1.37);
       const dx=(x+(i/4)%w-lo[0])/span,dy=(y+Math.floor(i/4/w)-lo[1])/span;
@@ -206,12 +221,14 @@ const Makeup = (() => {
       const band=Math.exp(-((u*4.7)**2+(ridge*(shine>1?5.8:3.2))**2));
       const hot=Math.exp(-(((Math.abs(u)-.103)*17)**2+((ridge+.045)*12)**2));
       const reflection=clamp((broad-mean+13)/25)*(.83+.17*clamp(detail/14));
-      const specular=shine*(Math.max(0,corrected-12)*.68+reflection*(band*21+hot*shine*9));
+      const sparkle=p.formula==='pearlGloss'
+        ? Math.max(0,Math.sin(u*291+v*43)*Math.cos(u*139-v*52))**6*18 : 0;
+      const specular=shine*(Math.max(0,corrected-12)*.68+reflection*(band*21+hot*shine*9+sparkle));
       const compress=matte ? Math.max(0,corrected-10)*.26 : 0;
       for(let c=0;c<3;c++) {
         const diffuse=tint[c]*exposure*relief+corrected*.105-compress;
-        const baseTone=rgb[i+c]-detail*attenuation*a;
-        rgb[i+c]=mix(baseTone,diffuse,a*coverage)+a*specular;
+        const baseTone=rgb[i+c]-detail*attenuation;
+        rgb[i+c]=mix(baseTone,diffuse,deposit*opacity)+deposit*specular;
       }
     }
     ctx.putImageData(pixels,x,y);
@@ -234,6 +251,7 @@ const Makeup = (() => {
         const cheek=g.cheeks[i];
         soft(ctx,cheek,size*.91,size*.47,angle+sign*.28,p.color,amount*.56,'multiply');
         soft(ctx,cheek,size*.9,size*.43,angle+sign*.28,p.color,amount*.48,'source-over');
+        if(p.finish==='水光')soft(ctx,between(cheek,center,.15),size*.52,size*.22,angle+sign*.27,'#ffeee4',amount*.15,'screen');
         if(p.finish==='珠光')soft(ctx,between(cheek,center,.14),size*.61,size*.17,angle+sign*.25,'#ffdb9f',amount*.2,'screen');
       }else if(p.category==='contour'){
         const mid=between(g.cheeks[i],g.nose,.27);

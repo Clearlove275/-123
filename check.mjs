@@ -28,8 +28,16 @@ function browserChecks(){
     if(location.hash==='#offline')getTracker=async()=>({setOptions:async()=>{},detect:()=>({faceLandmarks:[]})});
     await demo.decode();
     defaultFace();refresh();
-    check(PRODUCTS.length===135&&new Set(PRODUCTS.map(p=>p.id)).size===135,'catalog');
+    check(PRODUCTS.length===225&&new Set(PRODUCTS.map(p=>p.id)).size===PRODUCTS.length,'catalog');
     check(products('foundation').length===48&&PRODUCTS.filter(p=>p.swatchURL).length===24,'foundation provenance');
+    check(new Set(PRODUCTS.map(p=>p.brand)).size===15&&products('lip').length===74,'15 brands and 74 lip shades');
+    check(PRODUCTS.every(p=>p.source.startsWith('https://')&&/^#[A-F0-9]{6}$/i.test(p.color)&&productById(p.id)===p),'shade index and references');
+    check(!$('smoothing')&&!$('lipTune')&&!$('smoothText'),'texture is not an independent setting');
+    const savedLip={id:PRODUCTS[0].id,level:61,edge:1,style:'gradient',smoothing:0,
+      strokes:[{tool:'puff',r:.07,points:[0,.08]}]};
+    const restored=cleanLook({lip:savedLip});
+    check(!('smoothing' in restored.lip)&&restored.lip.edge===1&&restored.lip.style==='gradient'&&
+      restored.lip.strokes.length===1&&!previewLook(restored).includes('遮盖'),'legacy looks keep technique and ignore old slider');
     const small=canvas(), out=canvas();small.width=small.height=360;
     small.getContext('2d').drawImage(base,0,0,360,360);
     const original=pixels(small), g=Makeup.manual(Makeup.example(360,360)), sums=new Set();
@@ -43,7 +51,7 @@ function browserChecks(){
       if(changed<40)throw new Error('empty '+p.id);
       sums.add(delta);
     }
-    check(sums.size===135,'135 distinct renders on demo');
+    check(sums.size===PRODUCTS.length,'225 distinct renders on demo');
     const analysis=Complexion.analyse(small,g);
     check(!analysis.warning&&analysis.patches.length===3,'three-region sampling');
     const matches=Complexion.rank(analysis);
@@ -139,13 +147,26 @@ function browserChecks(){
     for(let x=174;x<205;x++){
       lipCtx.fillStyle=x%2?'#c99187':'#955a55';lipCtx.fillRect(x,241,1,10);
     }
-    function ripple(smoothing){
-      Makeup.render(lipTest,out,g,{lip:{id:PRODUCTS[1].id,level:96,smoothing}});
-      const v=pixels(out);let sum=0;
-      for(let x=177;x<201;x++)sum+=Math.abs(v[at(x,246)]-v[at(x-1,246)]);
-      return sum;
+    function texturedLip(id,level,extra={}){
+      Makeup.render(lipTest,out,g,{lip:{id,level,...extra}});
+      return pixels(out);
     }
-    check(ripple(100)<ripple(0)*.52,'line contrast drops with coverage');
+    function ripple(v){
+      const l=x=>.299*v[at(x,246)]+.587*v[at(x,246)+1]+.114*v[at(x,246)+2];
+      let sum=0,light=0;
+      for(let x=177;x<201;x++){sum+=Math.abs(l(x)-l(x-1));light+=l(x)}
+      return sum/light;
+    }
+    const velvet=PRODUCTS[1].id,ink='lip-Maybelline-Pioneer',sheer='lip-Clinique-Black Honey';
+    const contrast=[0,30,65,100].map(level=>ripple(texturedLip(velvet,level)));
+    check(contrast.every((v,i)=>!i||v<contrast[i-1])&&contrast[3]<contrast[0]*.4,'fine lines recede progressively with application');
+    check(ripple(texturedLip(ink,90))<ripple(texturedLip(sheer,90)),'opacity and texture follow formula');
+    const oldMin=texturedLip(velvet,70,{smoothing:0}),oldMax=texturedLip(velvet,70,{smoothing:100});
+    check(oldMin.every((v,i)=>v===oldMax[i]),'old smoothing data cannot affect rendering');
+    const dabLip={tool:'puff',r:.17,points:Brush.point(g,189,246,'lip')};
+    check(ripple(texturedLip(velvet,100,{strokes:[dabLip,dabLip]}))<
+      ripple(texturedLip(velvet,100,{strokes:[dabLip]})),'repeat lip dabs fill fine lines');
+    check(ripple(texturedLip(velvet,100,{style:'bitten'}))>contrast[3],'bitten lip edges retain more texture');
     const mark=(x,y,tool='puff')=>({tool,r:.17,points:Brush.point(g,x,y)});
     const apply=(strokes)=>{
       Makeup.render(small,out,g,{foundation:{id:exact.id,level:92,strokes}});
@@ -213,6 +234,18 @@ function browserChecks(){
     check(!cleanLook({eye:{...hand.eye,strokes:[{tool:'puff',r:.12,points:[0]}]}}).eye,'bad manual layer never expands to automatic');
     Makeup.render(small,out,opened,{lip:{...lipLayer,strokes:[{...marks.lip,r:.18,points:Brush.point(opened,190,240,'lip')}]}});
     check(!distanceAt(pixels(out),190,240)&&distanceAt(pixels(out),190,249),'manual lips protect teeth');
+    listView('find');
+    for(const [query,count] of [['美宝莲 口红',12],['Clinique',4],['欧莱雅',5],['CT 哑光',10],['UD',8],['MAC',36],['Fussy',1],['loreal',5],['贝玲妃',12]]){
+      $('find').value=query;$('find').oninput();
+      check($('list').children.length===count,'find '+query);
+    }
+    $('find').value='倩碧 黑樱桃';$('find').oninput();
+    $('list').querySelector('button').click();
+    check(layers.lip.id===sheer&&$('brands').children.length===7&&$('swatches').children.length===4,'apply new brand from search');
+    selectBrand('lip','Maybelline');
+    check(current().id===ink&&$('swatches').children.length===12,'switch to matte liquid');
+    choose(PRODUCTS[0]);
+    await new Promise(r=>setTimeout(r,80));
     const fake=Array.from({length:478},(_,i)=>({x:i===33?.28:.62,y:.45}));
     const moved=fake.map(v=>({x:v.x+.001,y:v.y}));
     check(steadyFace(moved,fake,28)[0].x<moved[0].x&&steadyFace(moved,fake,240)===moved,'tracking jitter and reacquisition');

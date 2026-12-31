@@ -179,7 +179,7 @@ const Complexion=(()=>{
             if(p.category==='glow')v[i+c]+=a*reflected*(.54+.4*sheen);
             else if(p.category==='contour')v[i+c]-=a*base*(1-ink/255)*.82;
             else v[i+c]+=a*(.50*(ink*local/Math.max(light,55)-base)-.24*base*(1-ink/255)
-              +(p.finish==='珠光'?.15*sheen*reflected:0));
+              +(p.finish==='珠光'?.15*sheen*reflected:p.finish==='水光'?.13*sheen**2*(255-base):0));
           }
           continue;
         }

@@ -21,8 +21,6 @@ function cleanLook(input){
     if(item.strokes!==undefined&&!validStrokes(item.strokes))continue;
     selection[cat]={id:item.id,level:item.level};
     if(item.strokes)selection[cat].strokes=JSON.parse(JSON.stringify(item.strokes));
-    if(cat==='lip'&&Number.isInteger(item.smoothing)&&item.smoothing>=0&&item.smoothing<=100)
-      selection[cat].smoothing=item.smoothing;
     if(cat==='lip'&&Number.isFinite(item.edge)&&Math.abs(item.edge)<=3)selection[cat].edge=item.edge;
     if(cat==='eye'&&Object.hasOwn(patterns,item.pattern))selection[cat].pattern=item.pattern;
     if(cat==='lip'&&Object.hasOwn(wearNames,item.style))selection[cat].style=item.style;
@@ -127,7 +125,9 @@ function refresh(){
     '<button id="practice" title="手动涂抹'+cat.label+'">'+icon('puff')+'手涂</button>';
   $('practice').onclick=()=>Practice.open();
   Practice.sync();
-  $('brands').innerHTML=[...new Set(list.map(item=>item.brand))].map(name=>
+  const brands=[...new Set(list.map(item=>item.brand))];
+  $('brands').classList.toggle('expanded',brands.length>4);
+  $('brands').innerHTML=brands.map(name=>
     '<button data-brand="'+name+'" class="'+(p.brand===name?'selected':'')+'" aria-pressed="'+(p.brand===name)+'">'+name+'</button>').join('');
   $('art').innerHTML=productArt(p);
   $('summary').innerHTML='<small>'+p.brand+' · '+p.title.split(' · ')[0]+'</small><button id="details" title="查看商品资料"><h1>'+shadeName(p)+'</h1></button><div class="desc"><span class="finish">'+p.finish+'</span>'+p.tone+'</div>';
@@ -139,7 +139,9 @@ function refresh(){
   $('heart').setAttribute('aria-pressed',String(favorites.includes(p.id)));
   $('heart').title=favorites.includes(p.id)?'取消收藏':'收藏当前色号';
   $('heart').setAttribute('aria-label',$('heart').title);
-  $('swatches').innerHTML=list.filter(item=>item.brand===p.brand).map(item=>{
+  const shades=list.filter(item=>item.brand===p.brand);
+  $('swatches').classList.toggle('named',shades.some(item=>item.code.length>10));
+  $('swatches').innerHTML=shades.map(item=>{
     const name=shadeName(item)+' · '+item.finish+' · '+item.tone;
     const chosen=item.id===p.id&&active(category);
     return '<button aria-label="'+name+'" aria-pressed="'+chosen+'" title="'+name+'" class="'+(chosen?'selected':'')+'" data-swatch="'+item.id+'">'+dot(item)+'<span>'+item.code+'</span></button>';
@@ -195,9 +197,10 @@ function openDialog(title,html,wide=false){
 function details(){
   const p=current();
   const evidence=p.swatchURL?'<p>参考色 '+p.color+' 取自 <a href="'+p.swatchURL+'" target="_blank" rel="noopener noreferrer">品牌色样图</a> 中央区域。图片颜色与真人上脸存在差异。</p>':
-    '<p>参考色 '+p.color+' 为人工估算，不是品牌实测值。</p>';
+    '<p>参考色 '+p.color+' 依据品牌公开色调描述估算，未经实物测色。</p>';
+  const film=category==='lip'?'<p>唇纹与光泽随质地、用量和涂法一起变化。薄涂会透出更多原生唇色，叠涂会增加覆盖。</p>':'';
   openDialog('色号资料', '<div class="row">'+dot(p)+'<div><strong>'+p.brand+' · '+shadeName(p)+'</strong><small>'+p.title+' / '+p.finish+' / '+p.tone+
-  '</small></div></div>'+evidence+'<p>品牌、系列及色号参考品牌公开资料。妆效及包装插画均为模拟，未做实物校准。'+(category==='glow'?'高光盘以混合色近似预览。':'')+
+  '</small></div></div>'+film+evidence+'<p>品牌、系列及色号参考品牌公开资料。妆效及包装插画均为模拟，未做实物校准。'+(category==='glow'&&p.brand==='Dior'?'高光盘以混合色近似预览。':'')+
   '原有妆容、拍摄光线与屏幕显示都可能带来色差。</p><a href="'+p.source+'" target="_blank" rel="noopener noreferrer">查看 '+p.brand+' 官方系列页面 ↗</a>');
 }
 function collectionTabs(tab){
@@ -215,7 +218,7 @@ function persistLooks(){
 function previewLook(selection){
   return Object.entries(selection).map(([key,layer])=>{
     const p=productById(layer.id);
-    const style=key==='lip'?' · '+wearNames[layer.style||'full']+' · 遮盖 '+(layer.smoothing??68)+'%':
+    const style=key==='lip'?' · '+wearNames[layer.style||'full']+' · '+p.finish:
       key==='eye'?' · '+patterns[layer.pattern||'soft']:'';
     const technique=layer.strokes?' · 手涂 '+layer.strokes.length+' 笔':'';
     return '<div class="row">'+dot(p)+'<span><strong>'+p.brand+' · '+shadeName(p)+'</strong><small>'+
@@ -284,11 +287,16 @@ function listLooks(){
 function listView(type){
   const search=type==='find',bag=type==='layers';
   openDialog(search?'搜索全部彩妆':bag?'当前妆容':'我的收藏',
-    (search?'<input type="search" id="find" placeholder="输入品牌、色号、色调或质地" aria-label="搜索">':bag?'':collectionTabs('favorites'))+'<div id="list"></div>');
+    (search?'<input type="search" id="find" placeholder="搜索中英文品牌、色号或质地" aria-label="搜索">':bag?'':collectionTabs('favorites'))+'<div id="list"></div>');
   if(!search&&!bag)bindCollectionTabs();
-  const clean=s=>s.toLowerCase().replace(/[.·#\s]/g,'');
+  const clean=s=>s.replace(/\$/g,'s').normalize('NFD').toLowerCase().replace(/[.·#'’$\s\u0300-\u036f-]/g,'');
+  const shortNames=new Map([['ct','Charlotte Tilbury'],['ud','Urban Decay'],['mac','M·A·C']]);
   function populate() {
-    const items=search?PRODUCTS.filter(p=>clean([p.brand,p.title,p.name,p.code,p.finish,p.tone,CATEGORIES[p.category].label].join(' ')).includes(clean($('find').value))):
+    const terms=search?$('find').value.trim().split(/\s+/).map(clean):[];
+    const items=search?PRODUCTS.filter(p=>{
+      const text=clean([p.brand,brandAliases[p.brand],p.title,p.name,p.code,p.finish,p.tone,p.category==='lip'?'口红':'',CATEGORIES[p.category].label].join(' '));
+      return terms.every(term=>shortNames.has(term)?p.brand===shortNames.get(term):text.includes(term));
+    }):
       bag?Object.values(layers).filter(l=>l.strokes?.length!==0).map(l=>productById(l.id)):favorites.map(productById);
     $('list').innerHTML=items.map(p=>{
       const extra=bag?' · '+layers[p.category].level+'%'+(p.category==='lip'?' · '+wearNames[layers.lip.style||'full']:''):'';
@@ -727,7 +735,7 @@ $('help').onclick=()=>openDialog('如何试妆',
   '<p><strong>调整五官</strong><br>识别有偏差时，点击右上角的五官图标，按顺序拖动定位点。相机画面需先拍照定格。点击放大镜查看局部。</p>'+
   '<p><strong>组合与对比</strong><br>选择品类和品牌，点击色号上妆。拖动浓度条或移除单品，切换品类会保留其余妆容。点击妆前对比拖动分界线，或用色号对比查看两款或四款产品。</p>'+
   '<p><strong>手动上妆</strong><br>选中任意品类，点「手涂」从这层的空白状态开始，相机会先定格。直接切换品类可连续手涂，每类独立保留笔触。换色后笔触不变。点「完成」保留手涂，点「一键」换回自动上妆。唇妆、眉眼会自动放大，点放大镜可查看全脸。<br>「唇缘微调」向右外扩，向左内收。若唇峰或嘴角明显错位，请先校准五官。</p>'+
-  '<p><strong>眼妆与唇纹</strong><br>在眼影下选择日常、眼尾加深或烟熏。唇妆下单独调节唇纹遮盖。试试推荐妆容，再按需要调节眉笔、睫毛膏、眼线或修容。</p>'+
+  '<p><strong>眼妆与唇纹</strong><br>在眼影下选择日常、眼尾加深或烟熏。唇纹随产品质地和用量自然变化。轻透唇膏保留较多原唇纹理，厚涂丝绒唇膏会柔化更多细纹。试试推荐妆容，再按需要调节眉笔、睫毛膏、眼线或修容。</p>'+
   '<p><strong>底妆与光照</strong><br>首次切换到底妆或更换粉底品牌时，系统会试用原图肤色的近似色。选择「肤色选色」可比较三款粉底。切换照片后请重新选色。点击画面左上角的太阳图标预览光照，保存妆照会包含所选光照，保存搭配仅记录彩妆。</p>'+
   '<p><strong>唇妆与搭配</strong><br>满唇均匀覆盖。渐变从唇缝向外慢慢变淡，咬唇集中在唇心。点击「保存搭配」为全套妆容命名，下次在「我的收藏」里一键试回。</p>'+
   '<p><strong>隐私与数据</strong><br>画面仅在本机处理。首次识别会从 jsDelivr 和 Google 加载模型组件。收藏只在本机保存商品编号、搭配名、浓度、涂法和相对笔触，照片由你主动导出。点击商品名可查看品牌来源。模拟结果仅供参考。</p>');

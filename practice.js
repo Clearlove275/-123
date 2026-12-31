@@ -100,9 +100,7 @@ const Practice=(()=>{
     $('kit').hidden=$('pad').hidden=!editing;
     stage.classList.toggle('painting',!!editing);
     $('wipe').disabled=!layers[category]?.strokes?.length;
-    $('edgeTune').hidden=$('lipTune').hidden=category!=='lip';$('eyeTune').hidden=category!=='eye';
-    $('smoothing').value=layers.lip?.smoothing??68;
-    $('smoothText').textContent=$('smoothing').value+'%';
+    $('edgeTune').hidden=category!=='lip';$('eyeTune').hidden=category!=='eye';
     $('lipEdge').value=layers.lip?.edge??0;
     edgeLabel();
     for(const b of $('patterns').children)b.setAttribute('aria-pressed',String((layers.eye?.pattern||'soft')===b.dataset.pattern));
@@ -183,13 +181,6 @@ const Practice=(()=>{
     pad.onpointerleave=()=>{if(!stroke)$('halo').hidden=true};
     window.addEventListener('blur',finish);
     let tuning=false;
-    $('smoothing').oninput=()=>{
-      if(!tuning){remember();tuning=true}
-      const value=Number($('smoothing').value);
-      layers.lip={...layers.lip,id:memory.lip,level:layers.lip?.level||76,smoothing:value};
-      $('smoothText').textContent=value+'%';updateLevel();render();
-    };
-    $('smoothing').onchange=()=>{tuning=false;refresh()};
     $('lipEdge').oninput=()=>{
       if(!tuning){remember();tuning=true}
       layers.lip={...layers.lip,id:memory.lip,level:layers.lip?.level||76,edge:Number($('lipEdge').value)};

@@ -46,6 +46,8 @@ function productArt(p) {
   const grad=(id,colors)=>'<linearGradient id="'+id+'">'+colors.split(' ').map((c,i,a)=>
     '<stop offset="'+i/(a.length-1)+'" stop-color="'+c+'"/>').join('')+'</linearGradient>';
   const color=p.color;
+  const mark=p.brand==='Charlotte Tilbury'?'CT':p.brand==='L’Oréal Paris'?'L’Oréal':p.brand;
+  const labelSize=Math.min(11,Math.round(58/mark.length));
   const defs=grad('metal','#525158 #f5e5dc #ffffff #a7a1a0 #ebe8e4 #625c5a #201e20 #eee1d9')+
     grad('case','#09080c #23232c #3d3c42 #141318 #08070a #252429')+
     grad('tint',color+' '+color+' '+color)+grad('shade','#00000052 #ffffff27 #ffffff04 #1200025c')+
@@ -61,11 +63,11 @@ function productArt(p) {
     '<path stroke="#121217" stroke-width="1.4" d="M49 85H82M50 53H81M46 95H85M46 98H85"/>'+
     '<rect x="44" y="104" width="42" height="3" fill="url(#metal)"/>'+
     '<path d="M49 111h31v57H49z" fill="none" stroke="#ffffff26"/>'+
-    '<text x="65" y="144" text-anchor="middle" font-size="10" fill="#e5d9d1" font-family="Georgia">'+p.brand+'</text></g>';
+    '<text x="65" y="144" text-anchor="middle" font-size="'+labelSize+'" fill="#e5d9d1" font-family="Georgia">'+mark+'</text></g>';
   const gloss='<g transform="rotate(15 85 90)"><rect x="67" y="7" width="37" height="77" rx="3" fill="url(#metal)"/>'+
     '<rect x="65" y="82" width="41" height="97" rx="4" fill="'+color+'" stroke="#ffffff" stroke-opacity=".55" stroke-width="5"/>'+
     '<rect x="65" y="82" width="41" height="97" rx="4" fill="url(#shade)"/>'+
-    '<text x="85" y="133" text-anchor="middle" font-size="14" fill="#fff">Dior</text></g>';
+    '<text x="85" y="133" text-anchor="middle" font-size="'+Math.min(14,labelSize+1)+'" fill="#fff">'+mark+'</text></g>';
   const bottle='<g transform="rotate(12 85 94)"><rect x="56" y="9" width="58" height="48" rx="7" fill="url(#case)"/>'+
     '<rect x="57" y="53" width="56" height="8" rx="2" fill="url(#metal)"/>'+
     '<rect x="51" y="60" width="68" height="112" rx="12" fill="'+color+'" stroke="#ffffffad" stroke-width="4"/>'+
@@ -85,10 +87,22 @@ function productArt(p) {
     '<path d="M76 37L85 5L94 37Z" fill="#d6bca0"/><path d="M81 19L85 5L89 19Z" fill="'+color+'"/>'+
     '<rect x="76" y="135" width="18" height="5" fill="url(#metal)"/><path d="M76 149h18v24H76z" fill="'+color+'"/></g>';
   const wand='<g transform="rotate(13 85 90)"><rect x="48" y="44" width="37" height="126" rx="5" fill="url(#case)"/>'+
-    '<rect x="53" y="35" width="27" height="12" rx="2" fill="url(#metal)"/><text x="56" y="107" fill="#edce94" font-size="12">YSL</text>'+
+    '<rect x="53" y="35" width="27" height="12" rx="2" fill="url(#metal)"/><text x="66" y="107" text-anchor="middle" fill="#edce94" font-size="'+labelSize+'">'+mark+'</text>'+
     '<path d="M111 44v92" stroke="#312c30" stroke-width="5"/><rect x="96" y="116" width="30" height="54" rx="3" fill="url(#case)"/>'+
     '<rect x="102" y="5" width="18" height="54" rx="9" fill="'+color+'" stroke="'+color+'" stroke-width="6" stroke-dasharray="2 2"/></g>';
+  const liquid='<g transform="rotate(12 85 90)">'+
+    '<rect x="58" y="64" width="54" height="106" rx="13" fill="'+color+'" stroke="#fff9" stroke-width="4"/>'+
+    '<rect x="58" y="64" width="54" height="106" rx="13" fill="url(#shade)"/>'+
+    '<rect x="60" y="52" width="50" height="19" rx="4" fill="#f5e8dc"/>'+
+    '<circle cx="85" cy="35" r="23" fill="#ecd7c8"/><circle cx="78" cy="26" r="7" fill="#fff9"/>'+
+    '<text x="85" y="122" font-size="12" text-anchor="middle" fill="#fff">Rare</text></g>';
+  const stick='<g transform="rotate(16 85 90)"><rect x="72" y="46" width="26" height="132" rx="4" fill="url(#case)"/>'+
+    '<rect x="75" y="11" width="20" height="37" rx="10" fill="'+color+'"/>'+
+    '<rect x="74" y="31" width="22" height="19" fill="url(#metal)"/>'+
+    '<path d="M72 163h26v12H72z" fill="'+color+'"/></g>';
+  if(p.brand==='Rare Beauty'||p.brand==='Bobbi Brown')
+    return '<svg viewBox="0 0 170 185"><defs>'+defs+'</defs>'+(p.category==='eye'?stick:liquid)+'</svg>';
   if(['liner','brow','lash'].includes(p.category))return '<svg viewBox="0 0 170 185"><defs>'+defs+'</defs>'+(p.category==='lash'?wand:pencil)+'</svg>';
   return '<svg viewBox="0 0 170 185"><defs>'+defs+'</defs>'+
-    (p.category==='lip'?(p.finish==='镜面'?gloss:tube):(p.category==='foundation'||p.brand==='Armani')?bottle:compact)+'</svg>';
+    (p.category==='lip'?(p.finish==='镜面'||p.formula==='ink'?gloss:tube):(p.category==='foundation'||p.brand==='Armani')?bottle:compact)+'</svg>';
 }
